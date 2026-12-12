@@ -350,3 +350,5 @@ img.proof.zoom{max-height:80vh;cursor:zoom-out}
 .filemgr{margin-top:12px;padding:12px;border-radius:12px;border:1px dashed var(--glass-border);display:flex;flex-direction:column;gap:6px}
 .fileitem{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;background:var(--field)}
 .upl{cursor:pointer;align-self:flex-start;margin-top:4px}
+
+.restorebox{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;margin:12px 0;flex-wrap:wrap}

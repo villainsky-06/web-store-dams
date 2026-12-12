@@ -785,6 +785,10 @@ function viewDashboard(){
         </div>
       </div>`).join('') : `<div class="empty glass" data-anim>Tidak ada topup yang menunggu</div>`}
 
+    <section class="glass restorebox" data-anim>
+      <div><b>Pulihkan dari backup</b><div class="muted small">Upload file db.json lama. Database sekarang disimpan dulu sebagai cadangan di server. Setelah berhasil, login ulang memakai akun dari backup. File produk (APK, script) perlu diupload ulang.</div></div>
+      <label class="btn ghost small upl">${ic('image')} Pilih db.json<input type="file" accept=".json,application/json" data-restore hidden></label>
+    </section>
     <h3 class="sub" data-anim>Sewa (${rentals.length})</h3>
     ${rentals.length ? rentals.map(t => `
       <div class="row glass" data-anim>
@@ -1196,6 +1200,18 @@ document.addEventListener('submit', e => {
 });
 document.addEventListener('change', async e => {
   const inp = e.target;
+  if(inp instanceof HTMLInputElement && inp.dataset.restore && inp.files[0]){
+    if(!confirm('Timpa data sekarang dengan isi file ini? Data sekarang disimpan dulu sebagai cadangan di server.')){ inp.value = ''; return; }
+    const fdr = new FormData();
+    fdr.append('file', inp.files[0]);
+    try{
+      toast('Memulihkan data...');
+      const r = await api('/api/admin/restore', {method:'POST', body: fdr});
+      toast(`Dipulihkan: ${r.users} user, ${r.products} produk, ${r.transactions} transaksi`);
+      setTimeout(() => { setToken(null); S.me = null; location.reload(); }, 1500);
+    }catch(err){ toast(err.message); inp.value = ''; }
+    return;
+  }
   if(!(inp instanceof HTMLInputElement) || !inp.dataset.upfile || !inp.files[0]) return;
   const fd = new FormData();
   fd.append('file', inp.files[0]);
