@@ -1500,6 +1500,24 @@ app.get('/api/download/:token', auth, (req, res) => {
 
 /* ---------- Admin: upload dan hapus file produk ---------- */
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 45 * 1024 * 1024, files: 1 } });
+/* Pulihkan database dari file backup (db.json). Database yang sekarang disimpan dulu sebagai cadangan. */
+app.post('/api/admin/restore', auth, adminOnly, upload.single('file'), (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'Pilih file db.json terlebih dahulu' });
+  let data;
+  try { data = JSON.parse(req.file.buffer.toString('utf8')); } catch (e) { return res.status(400).json({ error: 'File bukan JSON yang valid' }); }
+  const valid = data && typeof data === 'object' && data.users && typeof data.users === 'object' &&
+    Array.isArray(data.products) && Array.isArray(data.transactions) && Array.isArray(data.topups) && Array.isArray(data.categories);
+  if (!valid) return res.status(400).json({ error: 'Struktur db.json tidak sesuai dengan aplikasi ini' });
+  if (fs.existsSync(DB_FILE)) {
+    fs.copyFileSync(DB_FILE, path.join(path.dirname(DB_FILE), 'db.before-restore-' + Date.now() + '.json'));
+  }
+  for (const k of Object.keys(db)) delete db[k];
+  Object.assign(db, data);
+  migrateDb();
+  saveDb();
+  res.json({ ok: true, users: Object.keys(db.users).length, products: db.products.length, transactions: db.transactions.length });
+});
+
 app.post('/api/admin/products/:id/files', auth, adminOnly, upload.single('file'), (req, res) => {
   const p = db.products.find(x => x.id === req.params.id);
   if (!p) return res.status(404).json({ error: 'Produk tidak ditemukan' });
