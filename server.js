@@ -7,6 +7,7 @@ const path = require('path');
 
 const env = process.env;
 const PORT = Number(env.PORT) || 3000;
+const multer = require('multer');
 const STORE_NAME = env.STORE_NAME || 'DAMSSTORE';
 const DB_FILE = path.join(__dirname, 'data', 'db.json');
 const AVATAR_MAX_CHARS = 400000; /* ±300 KB setelah base64 */
@@ -21,6 +22,9 @@ function seedProducts() {
     { id: 'p5', name: 'Canva Pro 1 Bulan', cat: 'Akun Premium', price: 15000, inStock: true, icon: 'palette', img: null, type: 'account', links: [], desc: 'Akses penuh fitur Canva Pro selama 30 hari.' }
   ];
 }
+
+/* Token sesi tidak disimpan mentah: database hanya menyimpan hash SHA-256-nya */
+const hashTok = t => crypto.createHash('sha256').update(String(t)).digest('hex');
 
 function loadDb() {
   try { return JSON.parse(fs.readFileSync(DB_FILE, 'utf8')); } catch (e) { return null; }
@@ -47,6 +51,13 @@ function migrateDb() {
   }
   for (const u of Object.values(db.users)) {
     if (u.provider === 'google' && !u.googleEmail) u.googleEmail = u.email;
+  }
+  /* Migrasi sesi lama: kunci sesi diganti hash-nya, token yang sudah ada tetap berlaku */
+  if (!db.sessionsHashed) {
+    const old = db.sessions || {};
+    db.sessions = {};
+    for (const [tok, uname] of Object.entries(old)) db.sessions[hashTok(tok)] = uname;
+    db.sessionsHashed = true;
   }
 }
 migrateDb();
@@ -94,7 +105,7 @@ async function tgSend(chatId, text) {
   const token = env.TELEGRAM_BOT_TOKEN;
   if (!token || !chatId) return false;
   try {
-    const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    const r = await fetch(`${TG_API}/bot${token}/sendMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ chat_id: chatId, text, parse_mode: 'HTML', disable_web_page_preview: true })
@@ -236,14 +247,15 @@ function canonicalCat(name) {
 
 /* Link produk tidak pernah dikirim ke publik, hanya diberikan setelah transaksi */
 function publicProduct(p) {
-  const { links, panel, ...rest } = p;
+  const { links, panel, rentInfo, files, ...rest } = p;
   return rest;
 }
 /* Pengaturan panel ditampilkan ke admin tanpa kunci API: hanya tanda sudah diisi atau belum */
 function adminProduct(p) {
-  if (!p.panel) return p;
+  const fileList = (p.files || []).map(({ id, name, size }) => ({ id, name, size }));
+  if (!p.panel) return { ...p, files: fileList };
   const c = p.panel;
-  return { ...p, panel: {
+  return { ...p, files: fileList, panel: {
     domain: c.domain || '', nestId: c.nestId || '', eggId: c.eggId || '', locationId: c.locationId || '',
     nextId: c.nextId || 1, prefix: c.prefix || 'DAMS', memory: c.memory ?? 0, disk: c.disk ?? 0, cpu: c.cpu ?? 0,
     capikeySet: !!c.capikey, apikeySet: !!c.apikey
@@ -255,7 +267,7 @@ function handle(v) { return String(v || '').replace(/^@/, '').trim(); }
 function auth(req, res, next) {
   const h = req.headers.authorization || '';
   const token = h.startsWith('Bearer ') ? h.slice(7) : null;
-  const username = token && db.sessions[token];
+  const username = token && db.sessions[hashTok(token)];
   const user = username && db.users[username];
   if (!user) return res.status(401).json({ error: 'Silakan masuk terlebih dahulu' });
   req.user = user;
@@ -268,34 +280,236 @@ function adminOnly(req, res, next) {
 }
 function newSession(username) {
   const token = crypto.randomBytes(32).toString('hex');
-  db.sessions[token] = username;
+  db.sessions[hashTok(token)] = username;
   saveDb();
   return token;
 }
 function publicUser(u) {
-  return { username: u.username, name: u.name, email: u.email || null, role: u.role, provider: u.provider, balance: u.balance || 0, avatar: u.avatar || null, hasPassword: !!u.passwordHash };
+  return { username: u.username, name: u.name, email: u.email || null, role: u.role, provider: u.provider, balance: u.balance || 0, avatar: u.avatar || null, hasPassword: !!u.passwordHash, telegramLinked: !!u.telegramChatId, emailVerified: !!u.emailVerified };
+}
+
+/* ================= FILE PRODUK ================= */
+const FILES_DIR = path.join(path.dirname(DB_FILE), 'files');
+const ALLOWED_EXT = new Set(['apk', 'zip', 'rar', '7z', 'tar', 'gz', 'py', 'js', 'ts', 'jsx', 'tsx', 'json', 'html', 'css', 'php', 'java', 'kt', 'c', 'cpp', 'h', 'cs', 'go', 'rs', 'rb', 'sql', 'txt', 'md', 'pdf', 'xml', 'yml', 'yaml', 'csv', 'sh', 'lua', 'dart', 'swift']);
+const DL_DAYS = 7, DL_MAX = 5;
+
+/* File disimpan dengan nama acak. File yang berbahaya (.exe, .bat, .msi, dll.) tidak diizinkan. */
+function saveProductFile(product, buf, originalName) {
+  const ext = path.extname(String(originalName || '')).slice(1).toLowerCase();
+  if (!ALLOWED_EXT.has(ext)) throw new Error('Jenis file tidak diizinkan: .' + ext);
+  if (!buf || !buf.length) throw new Error('File kosong');
+  fs.mkdirSync(FILES_DIR, { recursive: true });
+  const id = crypto.randomBytes(12).toString('hex');
+  const stored = id + '.' + ext;
+  fs.writeFileSync(path.join(FILES_DIR, stored), buf, { mode: 0o600 });
+  const name = path.basename(String(originalName)).replace(/[^\w.\- ()\[\]]/g, '_').slice(0, 120);
+  const entry = { id, name, stored, size: buf.length };
+  product.files = [...(product.files || []), entry];
+  saveDb();
+  return entry;
+}
+
+/* Setelah pesanan file berhasil: buat link unduh untuk setiap file produk, lalu kirim ke Telegram jika terhubung */
+function attachDownloads(trx, product) {
+  if (!product || !(product.files || []).length) return;
+  trx.downloads = product.files.map(f => ({
+    token: crypto.randomBytes(24).toString('hex'), fileId: f.id, name: f.name, size: f.size, stored: f.stored,
+    expiresAt: Date.now() + DL_DAYS * 864e5, max: DL_MAX, count: 0
+  }));
+  sendFilesToTelegram(trx).catch(e => console.error('[bot] kirim file', e.message));
+}
+
+/* ================= BOT TELEGRAM ================= */
+const TG_API = env.TELEGRAM_API_BASE || 'https://api.telegram.org';
+let botUsername = '';
+let tgOffset = 0;
+
+async function tgCall(method, body) {
+  const token = env.TELEGRAM_BOT_TOKEN;
+  if (!token) throw new Error('Bot belum aktif');
+  const isForm = body instanceof FormData;
+  const r = await fetch(`${TG_API}/bot${token}/${method}`, {
+    method: 'POST',
+    headers: isForm ? undefined : { 'Content-Type': 'application/json' },
+    body: isForm ? body : JSON.stringify(body || {})
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!j.ok) throw new Error(j.description || 'Telegram error');
+  return j.result;
+}
+
+async function tgInit() {
+  if (!env.TELEGRAM_BOT_TOKEN) return;
+  try {
+    const me = await tgCall('getMe');
+    botUsername = me.username;
+    console.log('[bot] aktif sebagai @' + botUsername);
+    pollTelegram();
+  } catch (e) {
+    console.error('[bot] gagal mengaktifkan bot:', e.message);
+  }
+}
+
+async function pollTelegram() {
+  for (;;) {
+    try {
+      const updates = await tgCall('getUpdates', { offset: tgOffset, timeout: 25, allowed_updates: ['message'] });
+      for (const u of updates) {
+        tgOffset = u.update_id + 1;
+        if (u.message) await handleTgMessage(u.message).catch(e => console.error('[bot]', e.message));
+      }
+    } catch (e) {
+      console.error('[bot] polling:', e.message);
+      await new Promise(r => setTimeout(r, 5000));
+    }
+  }
+}
+
+async function handleTgMessage(m) {
+  const chatId = m.chat.id;
+  const reply = t => tgSend(chatId, t);
+  const text = (m.text || '').trim();
+  const isOwner = String(m.from.id) === String(env.TELEGRAM_OWNER_ID);
+
+  if (text.startsWith('/start')) {
+    const code = text.split(/\s+/)[1];
+    if (!code) return reply('Halo! Untuk menerima file pesanan, buka menu Profil di website DAMSSTORE, lalu tekan tombol Hubungkan Telegram.');
+    const u = Object.values(db.users).find(x => x.telegramLink && x.telegramLink.code === code);
+    if (!u || Date.now() > u.telegramLink.exp) return reply('Kode tidak valid atau sudah kedaluwarsa. Buat kode baru di website.');
+    u.telegramChatId = String(chatId);
+    delete u.telegramLink;
+    saveDb();
+    return reply(`Akun ${esc(u.name)} berhasil dihubungkan. File pesanan akan dikirim ke chat ini.`);
+  }
+
+  /* Owner mengirim file ke bot dengan caption #ID_PRODUK, misalnya #p5 */
+  if (isOwner && m.document) {
+    const pm = (m.caption || '').match(/#([a-z0-9]+)/i);
+    const product = pm && db.products.find(p => p.id === pm[1].toLowerCase());
+    if (!product) return reply('Tambahkan #ID_PRODUK di caption file. Contoh: #p5');
+    if (m.document.file_size > 20 * 1024 * 1024) return reply('File lebih dari 20 MB tidak bisa diunduh lewat bot. Upload lewat Dashboard.');
+    try {
+      const f = await tgCall('getFile', { file_id: m.document.file_id });
+      const fr = await fetch(`${TG_API}/file/bot${env.TELEGRAM_BOT_TOKEN}/${f.file_path}`);
+      if (!fr.ok) throw new Error('Gagal mengunduh file dari Telegram');
+      const buf = Buffer.from(await fr.arrayBuffer());
+      const saved = saveProductFile(product, buf, m.document.file_name || 'file');
+      return reply(`File "${esc(saved.name)}" tersimpan untuk ${esc(product.name)}.`);
+    } catch (e) {
+      return reply('Gagal menyimpan file: ' + esc(e.message));
+    }
+  }
+  if (text.startsWith('/')) return reply('Perintah yang tersedia: /start untuk menghubungkan akun.');
+}
+
+/* Kirim file pesanan ke chat Telegram pembeli (jika sudah terhubung) */
+async function sendFilesToTelegram(trx) {
+  const u = db.users[trx.username];
+  if (!u || !u.telegramChatId || !env.TELEGRAM_BOT_TOKEN) return;
+  for (const d of trx.downloads || []) {
+    try {
+      const buf = fs.readFileSync(path.join(FILES_DIR, d.stored));
+      const fd = new FormData();
+      fd.append('chat_id', u.telegramChatId);
+      fd.append('caption', `Pesanan ${trx.id}: ${trx.name}`);
+      fd.append('document', new Blob([buf]), d.name);
+      await tgCall('sendDocument', fd);
+    } catch (e) {
+      console.error('[bot] kirim file gagal:', e.message);
+    }
+  }
+}
+
+function userNotif(u, via) {
+  return `<b>USER BARU DAFTAR</b>\nNama: ${esc(u.name)}\nUsername: ${esc(u.username)}\nEmail: ${esc(u.email || '-')}\nVia: ${esc(via)}`;
+}
+
+/* ================= FIREBASE ================= */
+let fbAdmin = null;
+function firebaseEnabled() { return !!(env.FIREBASE_SERVICE_ACCOUNT_B64 && env.FIREBASE_PROJECT_ID); }
+function fbInit() {
+  if (fbAdmin) return fbAdmin;
+  const admin = require('firebase-admin');
+  const creds = JSON.parse(Buffer.from(env.FIREBASE_SERVICE_ACCOUNT_B64, 'base64').toString('utf8'));
+  admin.initializeApp({ credential: admin.credential.cert(creds), projectId: env.FIREBASE_PROJECT_ID });
+  fbAdmin = admin;
+  return admin;
+}
+/* Konfigurasi web Firebase bersifat publik (memang dikirim ke browser), kredensial admin tidak pernah dikirim */
+function firebaseWebConfig() {
+  if (!env.FIREBASE_API_KEY || !env.FIREBASE_PROJECT_ID) return null;
+  return {
+    apiKey: env.FIREBASE_API_KEY,
+    authDomain: env.FIREBASE_AUTH_DOMAIN || `${env.FIREBASE_PROJECT_ID}.firebaseapp.com`,
+    projectId: env.FIREBASE_PROJECT_ID,
+    appId: env.FIREBASE_APP_ID || ''
+  };
 }
 
 /* ================= APP ================= */
 const app = express();
 app.set('trust proxy', 1);
+app.disable('x-powered-by');
+const isHttps = (env.PUBLIC_URL || '').startsWith('https://');
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://accounts.google.com https://www.gstatic.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: blob: https:",
+  "media-src 'self' blob:",
+  "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://oauth2.googleapis.com https://*.firebaseapp.com",
+  "frame-src https://accounts.google.com https://*.firebaseapp.com https://www.google.com",
+  "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'"
+].join('; ');
+app.use((req, res, next) => {
+  res.setHeader('Content-Security-Policy', CSP);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  if (isHttps) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  next();
+});
+
+/* Pembatas percobaan sederhana di memori (per IP atau kunci khusus). Cukup untuk satu instance server. */
+const hits = new Map();
+function rateLimit({ windowMs, max, name, keyFn }) {
+  return (req, res, next) => {
+    const key = name + ':' + (keyFn ? keyFn(req) : req.ip);
+    const now = Date.now();
+    let e = hits.get(key);
+    if (!e || now > e.reset) { e = { count: 0, reset: now + windowMs }; hits.set(key, e); }
+    e.count++;
+    if (e.count > max) {
+      res.setHeader('Retry-After', String(Math.ceil((e.reset - now) / 1000)));
+      return res.status(429).json({ error: 'Terlalu banyak percobaan. Coba lagi beberapa menit lagi.' });
+    }
+    next();
+  };
+}
+setInterval(() => { const now = Date.now(); for (const [k, e] of hits) if (now > e.reset) hits.delete(k); }, 60e3).unref();
 app.use(express.json({
   limit: '4mb',
   verify: (req, res, buf) => { req.rawBody = buf; }
 }));
 app.use(express.static(path.join(__dirname, 'public')));
+app.use('/api', rateLimit({ windowMs: 60e3, max: 240, name: 'api' }));
 
 /* ---------- Konfigurasi & state publik ---------- */
 app.get('/api/state', (req, res) => {
   let user = null;
   const h = req.headers.authorization || '';
   const token = h.startsWith('Bearer ') ? h.slice(7) : null;
-  if (token && db.sessions[token] && db.users[db.sessions[token]]) user = db.users[db.sessions[token]];
+  if (token && db.sessions[hashTok(token)] && db.users[db.sessions[hashTok(token)]]) user = db.users[db.sessions[hashTok(token)]];
 
   res.json({
     config: {
       storeName: STORE_NAME,
       googleClientId: env.GOOGLE_CLIENT_ID || '',
+      firebase: firebaseWebConfig(),
+      telegramBot: botUsername || '',
       payments: paymentMethods(),
       meldapay: meldaEnabled(),
       socials: {
@@ -314,19 +528,23 @@ app.get('/api/state', (req, res) => {
 });
 
 /* ---------- Auth ---------- */
-app.post('/api/auth/register', (req, res) => {
+app.post('/api/auth/register', rateLimit({ windowMs: 60 * 60e3, max: 10, name: 'register' }), (req, res) => {
   const name = String(req.body.name || '').trim();
   const username = String(req.body.username || '').trim().toLowerCase();
   const password = String(req.body.password || '');
-  if (!name || !username || password.length < 6) return res.status(400).json({ error: 'Nama, username, dan password (min. 6 karakter) wajib diisi' });
+  if (!name || !username || password.length < 8) return res.status(400).json({ error: 'Nama, username, dan password (min. 8 karakter) wajib diisi' });
+  if (name.length > 60) return res.status(400).json({ error: 'Nama terlalu panjang (maks. 60 karakter)' });
+  if (password.length > 128) return res.status(400).json({ error: 'Password terlalu panjang (maks. 128 karakter)' });
   if (!/^[a-z0-9_.]{3,20}$/.test(username)) return res.status(400).json({ error: 'Username hanya huruf, angka, titik, atau underscore' });
   if (db.users[username]) return res.status(409).json({ error: 'Username sudah dipakai' });
   db.users[username] = { username, name, role: 'user', provider: 'local', passwordHash: hashPw(password), balance: 0 };
+  saveDb();
+  notifyChannel(userNotif(db.users[username], 'Username & password'));
   const token = newSession(username);
   res.json({ token, me: publicUser(db.users[username]) });
 });
 
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', rateLimit({ windowMs: 15 * 60e3, max: 10, name: 'login', keyFn: req => req.ip + '|' + String(req.body.username || '').toLowerCase() }), (req, res) => {
   const username = String(req.body.username || '').trim().toLowerCase();
   const user = db.users[username];
   if (!user || !checkPw(req.body.password, user.passwordHash)) return res.status(401).json({ error: 'Username atau password salah' });
@@ -334,7 +552,7 @@ app.post('/api/auth/login', (req, res) => {
 });
 
 /* Login Google: credential (ID token) dicek ke server Google, lalu dibuat sesi */
-app.post('/api/auth/google', async (req, res) => {
+app.post('/api/auth/google', rateLimit({ windowMs: 15 * 60e3, max: 30, name: 'google' }), async (req, res) => {
   const credential = String(req.body.credential || '');
   if (!credential) return res.status(400).json({ error: 'Credential Google kosong' });
   try {
@@ -348,7 +566,8 @@ app.post('/api/auth/google', async (req, res) => {
     let user = Object.values(db.users).find(u => u.provider === 'google' && u.googleEmail === email);
     if (!user) {
       const key = 'g_' + email;
-      user = db.users[key] = { username: key, email, googleEmail: email, name: info.name || email, role: 'user', provider: 'google', balance: 0 };
+      user = db.users[key] = { username: key, email, googleEmail: email, name: info.name || email, role: 'user', provider: 'google', balance: 0, emailVerified: true };
+      notifyChannel(userNotif(user, 'Google'));
     }
     user.role = adminEmails.includes(email) ? 'admin' : 'user';
     saveDb();
@@ -359,7 +578,7 @@ app.post('/api/auth/google', async (req, res) => {
 });
 
 app.post('/api/auth/logout', auth, (req, res) => {
-  delete db.sessions[req.token];
+  delete db.sessions[hashTok(req.token)];
   saveDb();
   res.json({ ok: true });
 });
@@ -374,6 +593,9 @@ app.patch('/api/me/avatar', auth, (req, res) => {
       return res.status(400).json({ error: 'File harus berupa gambar (PNG, JPG, WEBP, atau GIF)' });
     }
     if (img.length > AVATAR_MAX_CHARS) return res.status(400).json({ error: 'Ukuran foto terlalu besar' });
+    const head = Buffer.from(img.split(',')[1].slice(0, 24), 'base64');
+    const sig = head[0] === 0x89 && head[1] === 0x50 || head[0] === 0xFF && head[1] === 0xD8 || head.slice(0, 4).toString('latin1') === 'RIFF' || head.slice(0, 3).toString('latin1') === 'GIF';
+    if (!sig) return res.status(400).json({ error: 'Isi file bukan gambar yang valid' });
     req.user.avatar = img;
   }
   saveDb();
@@ -684,10 +906,20 @@ async function provisionPanel(trxId) {
 const ORDER_OPEN = ['Menunggu pembayaran', 'Verifikasi admin'];
 const newTrxId = () => 'TRX' + Date.now().toString(36).toUpperCase() + crypto.randomBytes(2).toString('hex').toUpperCase();
 
+/* Masa berlaku sewa: dihitung dari waktu mulai, per hari atau per bulan kalender */
+function rentExpiry(start, qty, unit) {
+  const d = new Date(start);
+  if (unit === 'bulan') d.setMonth(d.getMonth() + qty); else d.setDate(d.getDate() + qty);
+  return d;
+}
+
 /* Data transaksi yang dikirim ke browser: link cadangan dan bukti transfer tidak ikut */
 function publicTrx(t) {
-  const { reservedLink, proof, panelPass, ...rest } = t;
-  return { ...rest, hasProof: !!proof };
+  const { reservedLink, proof, panelPass, downloads, ...rest } = t;
+  return {
+    ...rest, hasProof: !!proof,
+    downloads: (downloads || []).map(d => ({ token: d.token, name: d.name, size: d.size, expiresAt: d.expiresAt, left: Math.max(0, d.max - d.count) }))
+  };
 }
 
 function ownOrder(req) {
@@ -700,7 +932,7 @@ function releaseOrder(trx, status) {
   if (product) {
     const target = trx.variantId ? product.variants.find(v => v.id === trx.variantId) : product;
     if (target && !target.unlimited) target.stock += 1;
-    if (trx.reservedLink) product.links.unshift(trx.reservedLink);
+    if (trx.reservedLink && trx.linkTaken) product.links.unshift(trx.reservedLink);
     syncStock(product);
   }
   trx.reservedLink = null;
@@ -720,7 +952,14 @@ app.post('/api/purchase', auth, async (req, res) => {
   }
   const target = variant || product;
   if (!avail(target)) return res.status(400).json({ error: 'Stok habis' });
-  const price = target === variant ? variant.price : product.price;
+  /* Sewa: pembeli memilih lama sewa, total = harga per satuan x lama sewa */
+  let rentQty = 1;
+  if (product.type === 'sewa') {
+    rentQty = Number(req.body.qty || 1);
+    const maxQty = product.rentUnit === 'bulan' ? 12 : 365;
+    if (!Number.isInteger(rentQty) || rentQty < 1 || rentQty > maxQty) return res.status(400).json({ error: `Lama sewa 1-${maxQty} ${product.rentUnit === 'bulan' ? 'bulan' : 'hari'}` });
+  }
+  const price = (target === variant ? variant.price : product.price) * rentQty;
 
   /* Produk panel: pembeli menentukan username dan password panelnya sendiri */
   let panelUser = null, panelPass = null;
@@ -750,15 +989,19 @@ app.post('/api/purchase', auth, async (req, res) => {
   syncStock(product);
   const itemName = variant ? `${product.name} (${variant.label})` : product.name;
   const isFile = product.type === 'file';
-  /* Setiap pesanan mengambil satu link dari daftar, jadi tiap pembeli mendapat link yang berbeda */
-  const link = isFile ? (product.links.shift() || null) : null;
+  /* Stok unlimited: cukup 1 link dan dipakai untuk semua pembeli. Stok terbatas: setiap pembelian mengambil satu link dari daftar. */
+  let link = null, linkTaken = false;
+  if (isFile) {
+    if (target.unlimited) link = product.links[0] || null;
+    else { link = product.links.shift() || null; linkTaken = !!link; }
+  }
 
   /* Pesanan QRIS / e-wallet: link ditahan dulu, baru diberikan setelah admin memverifikasi */
   if (manual) {
     const order = {
       id: newTrxId(), username: user.username, productId: product.id, variantId: variant ? variant.id : null,
       name: itemName, variantLabel: variant ? variant.label : null, price, type: product.type,
-      manual: true, method, status: 'Menunggu pembayaran', reservedLink: link, panelUser, panelPass: panelPass ? enc(panelPass) : null,
+      manual: true, method, status: 'Menunggu pembayaran', reservedLink: link, linkTaken, rentQty, rentUnit: product.rentUnit || 'hari', panelUser, panelPass: panelPass ? enc(panelPass) : null,
       deliveryLink: null, deliveryText: null, createdAt: new Date().toISOString()
     };
     db.transactions.push(order);
@@ -778,6 +1021,25 @@ app.post('/api/purchase', auth, async (req, res) => {
     return res.json({ transaction: publicTrx(ptrx), balance: user.balance });
   }
 
+  if (product.type === 'sewa') {
+    const now = new Date();
+    const info = product.rentInfo || null;
+    const srent = {
+      id: newTrxId(), username: user.username, productId: product.id, variantId: null, name: itemName,
+      variantLabel: null, price, type: 'sewa', rentQty, rentUnit: product.rentUnit || 'hari',
+      status: info ? 'Berhasil' : 'Menunggu admin', deliveryLink: null, deliveryText: info,
+      startAt: now.toISOString(), expiresAt: rentExpiry(now, rentQty, product.rentUnit).toISOString(),
+      createdAt: now.toISOString()
+    };
+    db.transactions.push(srent);
+    saveDb();
+    if (!info) {
+      notifyOwner(`<b>SEWA BARU, KIRIM AKSES</b>\nProduk: ${esc(itemName)}\nPembeli: ${esc(user.name)} (@${esc(user.username)})\nLama: ${rentQty} ${esc(srent.rentUnit)}\nID: ${esc(srent.id)}\nKirim akses lewat menu Pesanan Menunggu Pengiriman di Dashboard.`);
+    }
+    notifyChannel(`<b>TRANSAKSI SUKSES</b>\nStore: ${esc(STORE_NAME)}\nProduk: ${esc(itemName)}\nHarga: ${rp(price)}\nStatus: Sewa ${rentQty} ${esc(srent.rentUnit)}\nID: ${esc(srent.id)}`);
+    return res.json({ transaction: publicTrx(srent), balance: user.balance });
+  }
+
   const delivered = !!link;
   const trx = {
     id: newTrxId(),
@@ -794,6 +1056,7 @@ app.post('/api/purchase', auth, async (req, res) => {
     createdAt: new Date().toISOString()
   };
   db.transactions.push(trx);
+  attachDownloads(trx, product);
   saveDb();
 
   if (!delivered) {
@@ -892,7 +1155,7 @@ app.post('/api/admin/products', auth, adminOnly, (req, res) => {
   let links;
   try { links = parseLinks(b.links ?? b.customLink); } catch (e) { return res.status(400).json({ error: e.message }); }
   /* Panel dibuat otomatis per pesanan, jadi stoknya tidak terbatas */
-  const unlimited = b.unlimited === true || b.type === 'panel';
+  const unlimited = b.unlimited === true || b.type === 'panel' || b.type === 'sewa';
   const stock = unlimited ? 0 : ((b.stock === undefined || b.stock === '') ? links.length : Number(b.stock));
   if (!Number.isInteger(stock) || stock < 0 || stock > 999999) return res.status(400).json({ error: 'Stok harus bilangan bulat 0 atau lebih' });
 
@@ -900,11 +1163,12 @@ app.post('/api/admin/products', auth, adminOnly, (req, res) => {
     id: 'p' + Date.now().toString(36),
     name, cat: canonicalCat(cat), price: Math.max(0, price),
     stock, unlimited, variants: [], inStock: unlimited || stock > 0, popular: b.popular === true, icon: b.icon || 'package', img: b.img || null,
-    type: ['account', 'panel'].includes(b.type) ? b.type : 'file',
+    type: ['account', 'panel', 'sewa'].includes(b.type) ? b.type : 'file',
     links,
     desc: String(b.desc || '').trim() || '-'
   };
   db.products.push(p);
+  notifyChannel(`<b>PRODUK BARU</b>\n${esc(p.name)}\nKategori: ${esc(p.cat)}\nHarga: ${rp(p.price)}\nJenis: ${esc(p.type)}`);
   saveDb();
   res.json({ product: p });
 });
@@ -1069,6 +1333,16 @@ app.post('/api/admin/products/:id/panel/test', auth, adminOnly, async (req, res)
   res.json({ ok: true, message: `Application API tersambung. Client API: ${client}` });
 });
 
+app.patch('/api/admin/products/:id/rent', auth, adminOnly, (req, res) => {
+  const p = db.products.find(x => x.id === req.params.id);
+  if (!p || p.type !== 'sewa') return res.status(404).json({ error: 'Produk sewa tidak ditemukan' });
+  const b = req.body || {};
+  p.rentUnit = b.rentUnit === 'bulan' ? 'bulan' : 'hari';
+  if ('rentInfo' in b) p.rentInfo = String(b.rentInfo || '').trim().slice(0, 2000);
+  saveDb();
+  res.json({ ok: true });
+});
+
 app.delete('/api/admin/products/:id', auth, adminOnly, (req, res) => {
   db.products = db.products.filter(p => p.id !== req.params.id);
   saveDb();
@@ -1120,6 +1394,19 @@ function adminOrder(req, res) {
 app.post('/api/admin/transactions/:id/approve', auth, adminOnly, (req, res) => {
   const t = adminOrder(req, res);
   if (!t) return;
+  if (t.type === 'sewa') {
+    const now = new Date();
+    const info = (db.products.find(p => p.id === t.productId) || {}).rentInfo || null;
+    t.paidAt = now.toISOString();
+    t.startAt = now.toISOString();
+    t.expiresAt = rentExpiry(now, t.rentQty || 1, t.rentUnit).toISOString();
+    t.deliveryText = info;
+    t.status = info ? 'Berhasil' : 'Menunggu admin';
+    saveDb();
+    notifyChannel(`<b>TRANSAKSI SUKSES</b>\nStore: ${esc(STORE_NAME)}\nProduk: ${esc(t.name)}\nMetode: ${esc(methodLabel(t.method))}\nHarga: ${rp(t.price)}\nStatus: Sewa ${t.rentQty} ${esc(t.rentUnit)}\nID: ${esc(t.id)}`);
+    if (!info) notifyOwner(`<b>SEWA SUDAH DIBAYAR, KIRIM AKSES</b>\nProduk: ${esc(t.name)}\nID: ${esc(t.id)}\nKirim akses lewat menu Pesanan Menunggu Pengiriman di Dashboard.`);
+    return res.json({ ok: true });
+  }
   if (t.type === 'panel') {
     t.status = 'Diproses';
     t.paidAt = new Date().toISOString();
@@ -1130,6 +1417,7 @@ app.post('/api/admin/transactions/:id/approve', auth, adminOnly, (req, res) => {
   /* Link ditahan saat pesanan dibuat, sekarang diberikan ke pembeli */
   t.deliveryLink = t.reservedLink || null;
   t.reservedLink = null;
+  attachDownloads(t, db.products.find(p => p.id === t.productId));
   t.status = t.deliveryLink ? 'Berhasil' : 'Menunggu admin';
   t.paidAt = new Date().toISOString();
   saveDb();
@@ -1181,7 +1469,106 @@ app.post('/api/admin/transactions/:id/deliver', auth, adminOnly, (req, res) => {
   res.json({ transaction: trx });
 });
 
+/* ---------- Telegram: hubungkan akun user ---------- */
+app.post('/api/me/telegram-link', auth, rateLimit({ windowMs: 10 * 60e3, max: 5, name: 'tglink', keyFn: req => req.user.username }), (req, res) => {
+  if (!botUsername) return res.status(503).json({ error: 'Bot Telegram belum aktif' });
+  const code = crypto.randomBytes(6).toString('hex');
+  req.user.telegramLink = { code, exp: Date.now() + 10 * 60e3 };
+  saveDb();
+  res.json({ url: `https://t.me/${botUsername}?start=${code}`, expiresIn: 600 });
+});
+app.delete('/api/me/telegram', auth, (req, res) => {
+  delete req.user.telegramChatId;
+  delete req.user.telegramLink;
+  saveDb();
+  res.json({ me: publicUser(req.user) });
+});
+
+/* ---------- Unduh file pesanan (login, pemilik pesanan, kedaluwarsa, batas unduh) ---------- */
+app.get('/api/download/:token', auth, (req, res) => {
+  const t = db.transactions.find(x => (x.downloads || []).some(d => d.token === req.params.token));
+  if (!t || t.username !== req.user.username) return res.status(404).json({ error: 'File tidak ditemukan' });
+  const d = t.downloads.find(x => x.token === req.params.token);
+  if (Date.now() > d.expiresAt) return res.status(410).json({ error: 'Link unduh sudah kedaluwarsa' });
+  if (d.count >= d.max) return res.status(410).json({ error: 'Batas unduh sudah habis, hubungi owner' });
+  const fp = path.join(FILES_DIR, d.stored);
+  if (!fs.existsSync(fp)) return res.status(404).json({ error: 'File tidak tersedia, hubungi owner' });
+  d.count++;
+  saveDb();
+  res.download(fp, d.name);
+});
+
+/* ---------- Admin: upload dan hapus file produk ---------- */
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 45 * 1024 * 1024, files: 1 } });
+app.post('/api/admin/products/:id/files', auth, adminOnly, upload.single('file'), (req, res) => {
+  const p = db.products.find(x => x.id === req.params.id);
+  if (!p) return res.status(404).json({ error: 'Produk tidak ditemukan' });
+  if (!req.file) return res.status(400).json({ error: 'Pilih file terlebih dahulu' });
+  try {
+    const f = saveProductFile(p, req.file.buffer, req.file.originalname);
+    res.json({ file: { id: f.id, name: f.name, size: f.size } });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+app.delete('/api/admin/products/:id/files/:fid', auth, adminOnly, (req, res) => {
+  const p = db.products.find(x => x.id === req.params.id);
+  const f = p && (p.files || []).find(x => x.id === req.params.fid);
+  if (!f) return res.status(404).json({ error: 'File tidak ditemukan' });
+  p.files = p.files.filter(x => x.id !== f.id);
+  try { fs.unlinkSync(path.join(FILES_DIR, f.stored)); } catch (e) { /* file sudah tidak ada */ }
+  saveDb();
+  res.json({ ok: true });
+});
+
+/* ---------- Firebase: daftar dan masuk dengan Google atau email ---------- */
+app.post('/api/auth/firebase', rateLimit({ windowMs: 15 * 60e3, max: 30, name: 'firebase' }), async (req, res) => {
+  if (!firebaseEnabled()) return res.status(503).json({ error: 'Login Firebase belum diaktifkan' });
+  const idToken = String(req.body.idToken || '');
+  if (!idToken || idToken.length > 8000) return res.status(400).json({ error: 'Token tidak valid' });
+  let d;
+  try {
+    d = await fbInit().auth().verifyIdToken(idToken, true);
+  } catch (e) {
+    return res.status(401).json({ error: 'Verifikasi Firebase gagal, silakan coba lagi' });
+  }
+  const provider = d.firebase && d.firebase.sign_in_provider;
+  const email = String(d.email || '').toLowerCase();
+  if (!email) return res.status(400).json({ error: 'Akun ini tidak memiliki email' });
+  if (provider === 'password' && !d.email_verified) {
+    return res.status(403).json({ error: 'Verifikasi email kamu dulu. Cek kotak masuk atau folder spam, lalu masuk lagi.', needVerify: true });
+  }
+  const all = Object.values(db.users);
+  let user = all.find(u => u.firebaseUid === d.uid) || all.find(u => u.email === email || u.googleEmail === email);
+  if (!user) {
+    let base = email.split('@')[0].replace(/[^a-z0-9_]/g, '').slice(0, 12);
+    if (base.length < 3) base = 'user' + base;
+    let key = base;
+    while (db.users[key]) key = base + crypto.randomBytes(2).toString('hex');
+    user = db.users[key] = {
+      username: key, name: String(d.name || email.split('@')[0]).slice(0, 60), email,
+      role: 'user', provider: 'firebase', balance: 0
+    };
+    notifyChannel(userNotif(user, provider === 'google.com' ? 'Google (Firebase)' : 'Email (Firebase)'));
+  }
+  user.firebaseUid = d.uid;
+  user.emailVerified = true;
+  const adminEmails = (env.ADMIN_EMAILS || '').split(',').map(x => x.trim().toLowerCase());
+  if (adminEmails.includes(email)) user.role = 'admin';
+  saveDb();
+  res.json({ token: newSession(user.username), me: publicUser(user) });
+});
+
 app.use('/api', (req, res) => res.status(404).json({ error: 'Endpoint tidak ditemukan' }));
+
+/* Penanganan error terpusat: pesan umum ke browser, detail hanya di log server */
+app.use((err, req, res, next) => {
+  if (err && err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'Ukuran file melebihi 45 MB' });
+  if (err && err.type === 'entity.too.large') return res.status(413).json({ error: 'Data terlalu besar' });
+  if (err && err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Format data tidak valid' });
+  console.error('[error]', err && err.stack ? err.stack : err);
+  res.status(500).json({ error: 'Terjadi kesalahan di server' });
+});
 
 /* Alamat LAN supaya server bisa dibuka dari HP di Wi-Fi yang sama */
 function lanAddresses() {
@@ -1192,5 +1579,6 @@ function lanAddresses() {
 
 app.listen(PORT, () => {
   console.log(`${STORE_NAME} berjalan di http://localhost:${PORT}`);
+  tgInit();
   for (const ip of lanAddresses()) console.log(`Buka dari HP (Wi-Fi yang sama): http://${ip}:${PORT}`);
 });

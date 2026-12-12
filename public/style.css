@@ -326,3 +326,27 @@ img.proof.zoom{max-height:80vh;cursor:zoom-out}
   .spk > .ic, .spk i, .splash-stars i, .orb, .loader .core, .splash-logo .sl, .bar span::after, .loader .ring{animation:none!important}
   .spk i, .splash-stars i{opacity:0}
 }
+
+/* ===== Tombol lihat/sembunyikan password ===== */
+.pw-wrap{position:relative;display:block;width:100%;min-width:0}
+.pw-wrap > input{padding-right:46px !important}
+.pw-eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:34px;height:34px;display:grid;place-items:center;border:0;border-radius:10px;background:transparent;color:var(--muted);cursor:pointer;transition:color .2s,background .2s}
+.pw-eye:hover{color:var(--neon);background:rgba(0,229,255,.08)}
+.pw-eye .ic{width:18px;height:18px}
+
+/* ===== Tombol hubungi owner setelah pembayaran ===== */
+.owner-box{display:flex;flex-direction:column;gap:8px;margin-top:10px;padding:12px;border-radius:12px;border:1px dashed rgba(37,211,102,.4);background:rgba(37,211,102,.06)}
+.owner-wa{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;color:#25d366;border-color:rgba(37,211,102,.5)}
+.owner-wa .ic{width:16px;height:16px}
+
+/* ===== Tab Kelola: Daftar Produk / Tambah Produk ===== */
+.seg{display:flex;gap:6px;padding:6px;margin:12px 0 4px;border-radius:999px;background:var(--field);border:1px solid var(--glass-border)}
+.seg-btn{flex:1;padding:10px 12px;border-radius:999px;border:0;background:transparent;color:var(--muted);font:600 13px Inter,sans-serif;cursor:pointer;transition:background .25s,color .25s,box-shadow .25s}
+.seg-btn:hover{color:var(--text)}
+.seg-btn.on{background:linear-gradient(90deg,var(--neon),var(--neon2));color:#001018;box-shadow:var(--glow)}
+
+/* ===== Telegram, file pesanan, dan pengelola file produk ===== */
+.tgcard{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;margin:12px 0}
+.filemgr{margin-top:12px;padding:12px;border-radius:12px;border:1px dashed var(--glass-border);display:flex;flex-direction:column;gap:6px}
+.fileitem{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;background:var(--field)}
+.upl{cursor:pointer;align-self:flex-start;margin-top:4px}

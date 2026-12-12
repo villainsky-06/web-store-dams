@@ -1,5 +1,7 @@
 /* ============ ICONS ============ */
 const ICONS = {
+  eye:'<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>',
+  eyeOff:'<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/>',
   home:'<path d="M3 10.5 12 3l9 7.5V21a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
   store:'<path d="M3 9l1.5-5h15L21 9"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M4 21V11M20 21V11M4 21h16"/><path d="M9 21v-5h6v5"/>',
   dashboard:'<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
@@ -46,6 +48,14 @@ const S = { config:{storeName:'DAMSSTORE', socials:{}, googleClientId:''}, me:nu
 let adminProducts = [], adminTrx = [], adminTopups = [];
 let payChoice = null, selVariant = null, buyChoice = 'saldo';
 let panelDraft = {u:'', p:''};
+let rentQtyVal = 1;
+let kelolaTab = 'list';
+function kelolaTabs(){
+  return `<div class="seg" role="tablist" data-anim>
+    <button type="button" class="seg-btn ${kelolaTab === 'list' ? 'on' : ''}" data-act="kelola-tab" data-t="list">Daftar Produk (${adminProducts.length})</button>
+    <button type="button" class="seg-btn ${kelolaTab === 'add' ? 'on' : ''}" data-act="kelola-tab" data-t="add">+ Tambah Produk</button>
+  </div>`;
+}
 function savePanelDraft(){ const u = document.getElementById('panelUser'), pw = document.getElementById('panelPass'); if(u && pw) panelDraft = {u:u.value, p:pw.value}; }
 const openVar = new Set();
 let route = 'home', param = null, query = '', category = 'Semua';
@@ -119,12 +129,13 @@ function readImage(file, cb, max = 320){
 
 /* ============ API ============ */
 async function api(path, opts = {}){
-  const headers = {'Content-Type':'application/json'};
+  const isForm = opts.body instanceof FormData;
+  const headers = isForm ? {} : {'Content-Type':'application/json'};
   if(token) headers.Authorization = 'Bearer ' + token;
   const r = await fetch(path, {
     method: opts.method || 'GET',
     headers,
-    body: opts.body ? JSON.stringify(opts.body) : undefined
+    body: isForm ? opts.body : (opts.body ? JSON.stringify(opts.body) : undefined)
   });
   const data = await r.json().catch(() => ({}));
   if(!r.ok){
@@ -307,7 +318,7 @@ async function go(r, p = null, opts = {}){
   }catch(e){ toast(e.message); }
   if(route === 'pay') window.__proof = null;
   if(route === 'detail') selVariant = null;
-  if(route !== 'detail') buyChoice = 'saldo';
+  if(route !== 'detail'){ buyChoice = 'saldo'; rentQtyVal = 1; }
   await leavePage();
   render({anim:true});
   if(!opts.silentScroll) scrollTop();
@@ -365,8 +376,8 @@ function cardHTML(p, cls = '', anim = true){
       <div class="pname"><span class="pn">${esc(p.name)}</span></div>
       <div class="pcat">${esc(p.cat)}</div>
       <div class="pprice">${priceText(p)}</div>
-      ${(hasVar(p) || p.type === 'panel')
-        ? `<button class="btn buy-sm" data-go="detail" data-p="${esc(p.id)}" ${p.inStock ? '' : 'disabled'}>${ic('cart')} ${p.inStock ? (p.type === 'panel' ? 'Buat panel' : 'Pilih paket') : 'Habis'}</button>`
+      ${(hasVar(p) || p.type === 'panel' || p.type === 'sewa')
+        ? `<button class="btn buy-sm" data-go="detail" data-p="${esc(p.id)}" ${p.inStock ? '' : 'disabled'}>${ic('cart')} ${p.inStock ? (p.type === 'panel' ? 'Buat panel' : p.type === 'sewa' ? 'Sewa' : 'Pilih paket') : 'Habis'}</button>`
         : `<button class="btn buy-sm" data-act="buy-open" data-p="${esc(p.id)}" ${p.inStock ? '' : 'disabled'}>${ic('cart')} ${p.inStock ? 'Beli' : 'Habis'}</button>`}
     </article>`;
 }
@@ -475,6 +486,12 @@ function viewDetail(){
           <label class="field">Password panel<input id="panelPass" type="password" maxlength="64" autocomplete="new-password" value="${esc(panelDraft.p)}" placeholder="minimal 8 karakter"></label>
         </div>
         <p class="muted small">Username dan password ini untuk login panel kamu. Data login dikirim ke riwayat transaksi setelah panel selesai dibuat.</p>` : ''}
+        ${p.type === 'sewa' ? `
+        <div class="form" style="margin-top:0">
+          <label class="field">Lama sewa (${p.rentUnit === 'bulan' ? 'bulan' : 'hari'})<input id="rentQty" type="number" min="1" max="${p.rentUnit === 'bulan' ? 12 : 365}" value="${rentQtyVal}"></label>
+        </div>
+        <p class="muted small">Harga ${rp(p.price)} per ${p.rentUnit === 'bulan' ? 'bulan' : 'hari'}. Total: <b id="rentTotal" data-price="${Number(p.price)}">${rp(p.price * rentQtyVal)}</b></p>
+        <p class="muted small">Sewa aktif setelah pembayaran diterima. Masa berlakunya tampil di riwayat.</p>` : ''}
         <div><small class="muted">Metode pembayaran</small>
           <div class="methods">${buyMethods().map(m => `<button type="button" class="method ${m.id === buyChoice ? 'on' : ''}" data-act="buymethod" data-m="${esc(m.id)}"><b>${esc(m.label)}</b><small>${m.id === 'saldo' ? rp(S.me.balance) : esc(m.sub)}</small></button>`).join('')}</div>
         </div>
@@ -487,11 +504,22 @@ function viewDetail(){
 function viewLogin(){
   const isReg = authMode === 'register';
   const hasGoogle = !!S.config.googleClientId;
+  const fb = !!S.config.firebase;
   return `
     <section class="auth glass" data-anim>
       <div class="brandmini">DAMS<span>STORE</span></div>
       <p class="muted" style="text-align:center;margin-top:10px;font-size:14px">${pending ? 'Silakan masuk untuk melanjutkan.' : 'Masuk untuk mengakses akunmu.'}</p>
       ${hasGoogle ? `<button class="btn google full" data-act="google" style="margin-top:18px">${GOOGLE_G} Lanjutkan dengan Google</button><div class="divider">atau</div>` : ''}
+      ${fb ? `
+      <button class="btn google full" data-act="fb-google" style="margin-top:${hasGoogle ? 10 : 18}px">${GOOGLE_G} ${isReg ? 'Daftar' : 'Masuk'} dengan Google</button>
+      <div class="divider">atau dengan email</div>
+      <form id="fbForm" class="form">
+        ${isReg ? `<label class="field">Nama lengkap<input name="name" required></label>` : ''}
+        <label class="field">Email<input name="email" type="email" required autocomplete="email"></label>
+        <label class="field">Password<input name="password" type="password" required minlength="${isReg ? 8 : 1}" autocomplete="${isReg ? 'new-password' : 'current-password'}"></label>
+        <button class="btn full" type="submit">${ic('lock')} ${isReg ? 'Daftar dengan Email' : 'Masuk dengan Email'}</button>
+      </form>
+      <div class="divider">atau pakai username</div>` : ''}
       <div class="tabs">
         <button class="${!isReg ? 'on' : ''}" data-act="authmode" data-m="login">Masuk</button>
         <button class="${isReg ? 'on' : ''}" data-act="authmode" data-m="register">Daftar</button>
@@ -499,7 +527,7 @@ function viewLogin(){
       <form id="authForm" class="form">
         ${isReg ? `<label class="field">Nama lengkap<input name="name" required></label>` : ''}
         <label class="field">Username<input name="username" required autocomplete="username"></label>
-        <label class="field">Password<input name="password" type="password" required minlength="6" autocomplete="${isReg ? 'new-password' : 'current-password'}"></label>
+        <label class="field">Password<input name="password" type="password" required minlength="${isReg ? 8 : 1}" autocomplete="${isReg ? 'new-password' : 'current-password'}"></label>
         ${authErr ? `<div class="err">${esc(authErr)}</div>` : ''}
         <button class="btn full" type="submit">${ic('lock')} ${isReg ? 'Daftar & Masuk' : 'Masuk'}</button>
       </form>
@@ -519,7 +547,10 @@ function viewRiwayat(){
         ${t.deliveryLink ? `<a class="btn small" href="${esc(t.deliveryLink)}" target="_blank" rel="noopener" style="align-self:flex-start">${ic('link')} Buka produk</a>` : ''}
         ${t.deliveryText ? `<pre class="delivery">${esc(t.deliveryText)}</pre>` : ''}
         ${t.manual && ['Menunggu pembayaran','Verifikasi admin'].includes(t.status) ? `<button class="btn small" data-go="pay" data-p="${esc(t.id)}" style="align-self:flex-start">${t.status === 'Menunggu pembayaran' ? 'Bayar' : 'Lihat'}</button>` : ''}
+        ${t.type === 'sewa' && t.expiresAt ? `<div class="muted small">Sewa ${t.rentQty} ${t.rentUnit === 'bulan' ? 'bulan' : 'hari'}, berlaku sampai ${fmtDate(t.expiresAt)}${new Date(t.expiresAt) < new Date() ? ' (sudah berakhir)' : ''}</div>` : ''}
         ${t.status === 'Diproses' ? `<p class="muted small">Panel sedang dibuat, mohon tunggu sebentar. Data login akan muncul di sini.</p>` : ''}
+        ${(t.downloads || []).map(d => `<button class="btn small" data-act="dl" data-t="${esc(d.token)}" data-n="${esc(d.name)}" style="align-self:flex-start">${ic('check')} Unduh ${esc(d.name)} ${d.left > 0 ? `<span class="muted small">(sisa ${d.left}x)</span>` : '<span class="muted small">(batas habis)</span>'}</button>`).join('')}
+        ${PAID_WAIT.includes(t.status) ? ownerContactHTML(t) : ''}
         ${t.status === 'Menunggu admin' ? `<p class="muted small">Pesanan sudah dibayar dan sedang diproses admin. Detail akan muncul di sini.</p>` : ''}
       </div>`).join('')
     : `<div class="empty glass" data-anim>Belum ada transaksi.<br><br><button class="btn ghost" data-go="produk">${ic('store')} Mulai belanja</button></div>`}`;
@@ -530,6 +561,7 @@ function viewProfile(){
   const total = S.transactions.reduce((a, t) => a + t.price, 0);
   return `
     <h2 class="title" data-anim>Profil Saya</h2>
+    ${telegramCardHTML()}
     <section class="profile glass" data-anim>
       <div class="pava">${avatarHTML(u)}</div>
       <div class="avtools">
@@ -583,6 +615,27 @@ function topupMethods(){
   for(const m of (S.config.payments || [])) list.push({id:m.id, label:m.label, sub:'Verifikasi admin'});
   return list;
 }
+/* Tombol mata di setiap kolom password: bungkus input lalu tambahkan tombol lihat/sembunyikan */
+function enhancePasswords(){
+  document.querySelectorAll('input[type=password]:not([data-eye])').forEach(inp => {
+    inp.dataset.eye = '1';
+    const wrap = document.createElement('span');
+    wrap.className = 'pw-wrap';
+    inp.parentNode.insertBefore(wrap, inp);
+    wrap.appendChild(inp);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pw-eye';
+    btn.setAttribute('aria-label', 'Lihat password');
+    btn.innerHTML = ic('eye');
+    wrap.appendChild(btn);
+  });
+}
+function startPwEye(){
+  enhancePasswords();
+  new MutationObserver(enhancePasswords).observe(document.body, {childList: true, subtree: true});
+}
+if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startPwEye); else startPwEye();
 let buyModalId = null;
 function openBuyModal(id){
   buyModalId = id; buyChoice = 'saldo';
@@ -648,12 +701,20 @@ function viewTopup(){
       </div>`).join('') : `<div class="empty glass" data-anim>Belum ada top up</div>`}`;
 }
 
-const ORDER_STATUS = {'Menunggu pembayaran':'pending','Verifikasi admin':'verifying','Berhasil':'success','Menunggu admin':'success','Dibatalkan':'cancelled','Ditolak':'failed'};
+const ORDER_STATUS = {'Menunggu pembayaran':'pending','Verifikasi admin':'verifying','Diproses':'verifying','Berhasil':'success','Menunggu admin':'success','Dibatalkan':'cancelled','Ditolak':'failed'};
+/* Tombol hubungi owner: muncul setelah pembayaran tercatat tapi pesanan belum diterima */
+const PAID_WAIT = ['Verifikasi admin', 'Menunggu admin', 'Diproses'];
+function ownerContactHTML(t){
+  const base = (S.config.socials || {}).whatsapp;
+  if(!base) return '';
+  const msg = `Halo owner, saya sudah melakukan pembayaran untuk ${t.name} (ID ${t.id}), tapi pesanan belum saya terima. Mohon dibantu, terima kasih.`;
+  return `<div class="owner-box"><span class="muted small">Sudah bayar tapi belum diterima? Hubungi owner langsung.</span><a class="btn ghost small owner-wa" href="${esc(base)}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${ic('whatsapp')} Hubungi owner</a></div>`;
+}
 function payTarget(){
   const t = S.topups.find(x => x.externalId === param);
   if(t) return {kind:'topup', id:t.externalId, amount:t.amount, method:t.method, status:t.status, manual:!!t.manual};
   const o = S.transactions.find(x => x.id === param && x.manual);
-  if(o) return {kind:'order', id:o.id, amount:o.price, method:o.method, status:ORDER_STATUS[o.status] || 'pending', manual:true};
+  if(o) return {kind:'order', id:o.id, name:o.name, raw:o.status, amount:o.price, method:o.method, status:ORDER_STATUS[o.status] || 'pending', manual:true};
   return null;
 }
 function viewPay(){
@@ -664,7 +725,7 @@ function viewPay(){
   const m = (S.config.payments || []).find(x => x.id === p.method) || {label:methodName(p.method), kind:'number', value:'', holder:''};
   const what = isOrder ? 'Pesanan' : 'Top up';
   let body;
-  if(p.status === 'success') body = `<div class="paynote ok">${ic('check')} ${isOrder ? 'Pembayaran sudah diverifikasi. Produk ada di riwayat transaksi.' : 'Pembayaran sudah diverifikasi dan saldo sudah masuk.'}</div>`;
+  if(p.status === 'success') body = `<div class="paynote ok">${ic('check')} ${isOrder ? 'Pembayaran sudah diverifikasi. Produk ada di riwayat transaksi.' : 'Pembayaran sudah diverifikasi dan saldo sudah masuk.'}</div>${isOrder && p.raw === 'Menunggu admin' ? ownerContactHTML(p) : ''}`;
   else if(p.status === 'failed') body = `<div class="paynote no">${what} ini ditolak admin. Hubungi admin jika kamu sudah transfer.</div>`;
   else if(p.status === 'cancelled') body = `<div class="paynote no">${what} ini dibatalkan.</div>`;
   else {
@@ -675,7 +736,7 @@ function viewPay(){
       ${target}
       ${m.holder ? `<p class="muted small" style="text-align:center">a.n. <b>${esc(m.holder)}</b></p>` : ''}
       ${p.status === 'verifying'
-        ? `<div class="paynote wait">Pembayaran kamu sedang diverifikasi admin. ${isOrder ? 'Produk dikirim setelah disetujui.' : 'Saldo masuk setelah disetujui.'}</div>`
+        ? `<div class="paynote wait">Pembayaran kamu sedang diverifikasi admin. ${isOrder ? 'Produk dikirim setelah disetujui.' : 'Saldo masuk setelah disetujui.'}</div>${isOrder ? ownerContactHTML(p) : ''}`
         : `<label class="photo-btn" style="align-self:center">${ic('image')} Upload bukti transfer (opsional)<input type="file" accept="image/*" data-proof></label>
            <div id="proofPrev" style="text-align:center"></div>
            <button class="btn full" data-act="payconfirm" data-kind="${p.kind}" data-id="${esc(p.id)}">${ic('check')} Saya sudah bayar</button>
@@ -698,6 +759,7 @@ function viewDashboard(){
   const rev = adminTrx.filter(counted).reduce((a, t) => a + t.price, 0);
   const pending = adminTrx.filter(t => t.status === 'Menunggu admin');
   const waitOrd = adminTrx.filter(t => t.manual && t.status === 'Verifikasi admin');
+  const rentals = adminTrx.filter(t => t.type === 'sewa' && t.expiresAt);
   const waitTop = adminTopups.filter(t => ['pending','verifying'].includes(t.status)).sort((a, b) => (a.status === 'verifying' ? 0 : 1) - (b.status === 'verifying' ? 0 : 1));
   return `
     <h2 class="title" data-anim>Dashboard Admin</h2>
@@ -722,6 +784,13 @@ function viewDashboard(){
           <button class="btn ghost small" data-act="topup-no" data-id="${esc(t.externalId)}">Tolak</button>
         </div>
       </div>`).join('') : `<div class="empty glass" data-anim>Tidak ada topup yang menunggu</div>`}
+
+    <h3 class="sub" data-anim>Sewa (${rentals.length})</h3>
+    ${rentals.length ? rentals.map(t => `
+      <div class="row glass" data-anim>
+        <div><b>${esc(t.name)}</b> · @${esc(t.username)}<div class="muted small">${t.rentQty} ${t.rentUnit === 'bulan' ? 'bulan' : 'hari'} · sampai ${fmtDate(t.expiresAt)}${new Date(t.expiresAt) < new Date() ? ' · sudah berakhir' : ''}</div></div>
+        ${statusBadge(t.status)}
+      </div>`).join('') : `<div class="empty glass" data-anim>Belum ada sewa</div>`}
 
     <h3 class="sub" data-anim>Pesanan Menunggu Verifikasi (${waitOrd.length})</h3>
     ${waitOrd.length ? waitOrd.map(t => `
@@ -796,6 +865,15 @@ function variantsHTML(p){
       <p class="muted small">Harga hasil otomatis = angka x harga per satuan. Setelah dibuat, harga tiap varian bisa diubah satu per satu di atas. Varian yang namanya sudah ada dilewati.</p>
     </details>`;
 }
+function rentFormHTML(p){
+  return `
+  <form class="inline rentform" data-rent="${esc(p.id)}" style="width:100%">
+    <div class="linkinfo">Harga per ${p.rentUnit === 'bulan' ? 'bulan' : 'hari'} diatur di kolom Harga. Pembeli memilih lama sewa sendiri.</div>
+    <label class="field">Satuan sewa<select name="rentUnit"><option value="hari" ${p.rentUnit !== 'bulan' ? 'selected' : ''}>Per hari</option><option value="bulan" ${p.rentUnit === 'bulan' ? 'selected' : ''}>Per bulan</option></select></label>
+    <label class="field">Info akses setelah sewa (link grup, akun bot, dll.)<textarea name="rentInfo" rows="3" placeholder="Tampil di riwayat pembeli setelah sewa aktif">${esc(p.rentInfo || '')}</textarea></label>
+    <div class="row-in"><button class="btn small" type="submit">Simpan pengaturan sewa</button></div>
+  </form>`;
+}
 function panelFormHTML(p){
   const c = p.panel || {};
   return `
@@ -826,7 +904,9 @@ function viewKelola(){
   return `
     <h2 class="title" data-anim>Kelola Produk</h2>
     <p class="muted small" data-anim>Atur kategori, harga, stok, foto, jenis produk, dan daftar link. Setiap pembeli mendapat satu link yang berbeda.</p>
+    ${kelolaTabs()}
 
+    ${kelolaTab === 'list' ? `
     <h3 class="sub" data-anim>Kategori (${cats.length})</h3>
     <form id="catForm" class="glass inline" data-anim style="padding:14px;margin-top:8px">
       <div class="row-in">
@@ -850,7 +930,7 @@ function viewKelola(){
       <div class="row glass manage" data-anim>
         <div class="mi">
           <span class="mthumb">${thumb(p)}</span>
-          <div><b>${esc(p.name)}</b><div class="muted small">${esc(p.cat)} · ${p.type === 'panel' ? 'Panel Pterodactyl' : p.type === 'account' ? 'Akun premium' : 'File / aplikasi'} · ${hasVar(p) ? 'Varian: <b>' + p.variants.length + '</b> (harga &amp; stok per varian)' : 'Stok: <b>' + (p.unlimited ? 'Unlimited' : (Number(p.stock) || 0)) + '</b>'}</div></div>
+          <div><b>${esc(p.name)}</b><div class="muted small">${esc(p.cat)} · ${p.type === 'panel' ? 'Panel Pterodactyl' : p.type === 'sewa' ? 'Sewa' : p.type === 'account' ? 'Akun premium' : 'File / aplikasi'} · ${hasVar(p) ? 'Varian: <b>' + p.variants.length + '</b> (harga &amp; stok per varian)' : 'Stok: <b>' + (p.unlimited ? 'Unlimited' : (Number(p.stock) || 0)) + '</b>'}</div></div>
         </div>
         <div class="mctl">
           <label class="photo-btn">${ic('image')} Foto<input type="file" accept="image/*" data-photo="${esc(p.id)}"></label>
@@ -862,15 +942,19 @@ ${hasVar(p) ? '' : `<form class="stockform" data-stock="${esc(p.id)}">${stockFie
         </div>
         ${p.type === 'file' ? `
         <form class="inline linkform" data-link="${esc(p.id)}" style="width:100%">
-          <div class="linkinfo">${left ? `Link tersisa: <b>${left}</b>. Setiap pembelian mengambil satu link, lalu link itu dihapus dari daftar.` : 'Link habis. Pembelian berikutnya menunggu pengiriman manual dari admin.'}</div>
+          <div class="linkinfo">${p.unlimited ? 'Stok unlimited: cukup isi 1 link. Link yang sama dikirim ke semua pembeli.' : (left ? `Link tersisa: <b>${left}</b>. Setiap pembelian mengambil satu link, lalu link itu dihapus dari daftar.` : 'Link habis. Pembelian berikutnya menunggu pengiriman manual dari admin.')}</div>
           <textarea name="links" rows="3" placeholder="Satu link per baris, diawali https://">${esc((p.links || []).join('\n'))}</textarea>
           <div class="row-in"><button class="btn small" type="submit">Simpan link</button></div>
         </form>` : ''}
+        ${p.type === 'file' ? fileManagerHTML(p) : ''}
         ${p.type === 'panel' ? panelFormHTML(p) : ''}
+        ${p.type === 'sewa' ? rentFormHTML(p) : ''}
         ${variantsHTML(p)}
       </div>`;
     }).join('')}
 
+    `  : ''}
+    ${kelolaTab === 'add' ? `
     <h3 class="sub" data-anim>Tambah Produk Baru</h3>
     <form id="addForm" class="glass addform form" data-anim style="margin-top:8px">
       <div class="grid2">
@@ -888,6 +972,7 @@ ${hasVar(p) ? '' : `<form class="stockform" data-stock="${esc(p.id)}">${stockFie
           <option value="file">File / aplikasi (link otomatis)</option>
           <option value="account">Akun premium (admin kirim manual)</option>
           <option value="panel">Panel Pterodactyl (dibuat otomatis, perlu pengaturan API)</option>
+          <option value="sewa">Sewa (harga per hari atau per bulan)</option>
         </select></label>
         <label class="field">Daftar link (untuk file/aplikasi, satu per baris)<textarea name="links" rows="3" placeholder="https://link-1.com"></textarea></label>
         <label class="field">Produk populer<select name="popular"><option value="0">Tidak</option><option value="1">Ya, tampil di slider</option></select></label>
@@ -898,7 +983,7 @@ ${hasVar(p) ? '' : `<form class="stockform" data-stock="${esc(p.id)}">${stockFie
       </div>
       <label class="field">Deskripsi<textarea name="desc" rows="2"></textarea></label>
       <button class="btn full" type="submit">${ic('plus')} Tambah Produk</button>
-    </form>`;
+    </form>` : ''}`;
 }
 
 /* ============ ACTIONS ============ */
@@ -934,20 +1019,22 @@ async function logout(){
 async function buy(id, variantId, method){
   const pu = document.getElementById('panelUser'), pp = document.getElementById('panelPass');
   const panelBody = pu && pp ? {panelUser: pu.value.trim().toLowerCase(), panelPass: pp.value} : {};
+  const rq = document.getElementById('rentQty');
+  const rentBody = rq ? {qty: Math.max(1, Math.floor(Number(rq.value) || 1))} : {};
   if(pu && pp){
     if(!/^[a-z0-9_]{3,20}$/.test(panelBody.panelUser)) return toast('Username panel 3-20 karakter: huruf kecil, angka, atau _');
     if(panelBody.panelPass.length < 8) return toast('Password panel minimal 8 karakter');
   }
   if(method && method !== 'saldo'){
     try{
-      const r = await api('/api/purchase', {method:'POST', body:{productId:id, variantId: variantId || undefined, method, ...panelBody}});
+      const r = await api('/api/purchase', {method:'POST', body:{productId:id, variantId: variantId || undefined, method, ...panelBody, ...rentBody}});
       await refresh();
       toast('Pesanan dibuat, selesaikan pembayaran');
       return go('pay', r.transaction.id);
     }catch(e){ toast(e.message); return; }
   }
   try{
-    const r = await api('/api/purchase', {method:'POST', body:{productId:id, variantId: variantId || undefined, ...panelBody}});
+    const r = await api('/api/purchase', {method:'POST', body:{productId:id, variantId: variantId || undefined, ...panelBody, ...rentBody}});
     panelDraft = {u:'', p:''};
     await refresh();
     if(r.transaction.deliveryLink){
@@ -1010,8 +1097,135 @@ function initGoogle(){
   document.head.appendChild(s);
 }
 
+/* ============ FIREBASE (daftar & masuk dengan Google atau email) ============ */
+let fbPromise = null;
+function loadFirebase(){
+  if(fbPromise) return fbPromise;
+  const cfg = S.config.firebase;
+  if(!cfg) return Promise.reject(new Error('Login Firebase belum aktif'));
+  const load = src => new Promise((res, rej) => {
+    const sc = document.createElement('script');
+    sc.src = src; sc.onload = res; sc.onerror = () => rej(new Error('Gagal memuat Firebase'));
+    document.head.appendChild(sc);
+  });
+  fbPromise = load('https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js')
+    .then(() => load('https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js'))
+    .then(() => { if(!firebase.apps.length) firebase.initializeApp(cfg); return firebase.auth(); });
+  return fbPromise;
+}
+function fbErrText(e){
+  const map = {
+    'auth/email-already-in-use': 'Email sudah terdaftar. Silakan masuk.',
+    'auth/invalid-email': 'Format email tidak valid',
+    'auth/weak-password': 'Password minimal 8 karakter',
+    'auth/invalid-credential': 'Email atau password salah',
+    'auth/wrong-password': 'Email atau password salah',
+    'auth/user-not-found': 'Email atau password salah',
+    'auth/too-many-requests': 'Terlalu banyak percobaan. Coba lagi nanti.',
+    'auth/network-request-failed': 'Koneksi bermasalah. Coba lagi.'
+  };
+  return map[e && e.code] || (e && e.message) || 'Terjadi kesalahan';
+}
+/* Token dari Firebase ditukar ke sesi aplikasi, lalu sesi Firebase dihapus di browser */
+async function fbExchange(auth, user){
+  const idToken = await user.getIdToken(true);
+  const data = await api('/api/auth/firebase', {method:'POST', body:{idToken}});
+  await auth.signOut();
+  setToken(data.token);
+  await afterLogin();
+}
+async function fbGoogle(){
+  try{
+    const auth = await loadFirebase();
+    const cred = await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
+    await fbExchange(auth, cred.user);
+  }catch(e){
+    if(!e || e.code !== 'auth/popup-closed-by-user') toast(fbErrText(e));
+  }
+}
+async function fbEmailSubmit(fd){
+  const email = String(fd.get('email') || '').trim();
+  const password = String(fd.get('password') || '');
+  try{
+    const auth = await loadFirebase();
+    if(authMode === 'register'){
+      const cred = await auth.createUserWithEmailAndPassword(email, password);
+      const name = String(fd.get('name') || '').trim();
+      if(name) await cred.user.updateProfile({displayName: name});
+      await cred.user.sendEmailVerification();
+      await auth.signOut();
+      authMode = 'login';
+      toast('Email verifikasi sudah dikirim. Klik linknya, lalu masuk.');
+      return render();
+    }
+    const cred = await auth.signInWithEmailAndPassword(email, password);
+    if(!cred.user.emailVerified){
+      await cred.user.sendEmailVerification();
+      await auth.signOut();
+      return toast('Email belum diverifikasi. Link verifikasi sudah kami kirim ulang.');
+    }
+    await fbExchange(auth, cred.user);
+  }catch(e){
+    toast(fbErrText(e));
+  }
+}
+
+/* ============ TELEGRAM & FILE PESANAN ============ */
+function telegramCardHTML(){
+  if(!S.config.telegramBot || !S.me) return '';
+  const linked = !!S.me.telegramLinked;
+  return `<section class="glass tgcard" data-anim>
+    <div><b>Telegram</b><div class="muted small">${linked ? 'Terhubung. File pesanan juga dikirim ke chat Telegram kamu.' : 'Hubungkan Telegram untuk menerima file pesanan langsung di chat.'}</div></div>
+    ${linked ? `<button class="btn ghost small" data-act="tg-unlink">Putuskan</button>` : `<button class="btn small" data-act="tg-link">Hubungkan</button>`}
+  </section>`;
+}
+function fileManagerHTML(p){
+  const files = p.files || [];
+  return `<div class="filemgr">
+    <div class="muted small">File produk: ${files.length ? files.length + ' file' : 'belum ada. Upload di sini, atau kirim file ke bot Telegram dengan caption #' + esc(p.id)}.</div>
+    ${files.map(f => `<div class="fileitem"><span>${esc(f.name)} <span class="muted small">(${(f.size / 1048576).toFixed(2)} MB)</span></span><button class="btn ghost small" data-act="file-del" data-p="${esc(p.id)}" data-f="${esc(f.id)}">Hapus</button></div>`).join('')}
+    <label class="btn ghost small upl">${ic('image')} Upload file<input type="file" data-upfile="${esc(p.id)}" hidden></label>
+  </div>`;
+}
+
 /* ============ EVENTS ============ */
+document.addEventListener('submit', e => {
+  if(e.target.id !== 'fbForm') return;
+  e.preventDefault();
+  fbEmailSubmit(new FormData(e.target));
+});
+document.addEventListener('change', async e => {
+  const inp = e.target;
+  if(!(inp instanceof HTMLInputElement) || !inp.dataset.upfile || !inp.files[0]) return;
+  const fd = new FormData();
+  fd.append('file', inp.files[0]);
+  try{
+    toast('Mengupload file...');
+    await api('/api/admin/products/' + inp.dataset.upfile + '/files', {method:'POST', body: fd});
+    toast('File berhasil diupload');
+    await reload();
+  }catch(err){ toast(err.message); }
+});
+document.addEventListener('visibilitychange', async () => {
+  if(document.visibilityState === 'visible' && route === 'profile' && token){ await refresh(); render(); }
+});
+document.addEventListener('input', e => {
+  if(e.target.id !== 'rentQty') return;
+  rentQtyVal = Math.max(1, Math.floor(Number(e.target.value) || 1));
+  const t = document.getElementById('rentTotal');
+  if(t) t.textContent = rp(Number(t.dataset.price) * rentQtyVal);
+});
 document.addEventListener('click', async e => {
+  const eye = e.target.closest('.pw-eye');
+  if(eye){
+    e.preventDefault();
+    const inp = eye.parentNode.querySelector('input');
+    const show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    eye.innerHTML = ic(show ? 'eyeOff' : 'eye');
+    eye.setAttribute('aria-label', show ? 'Sembunyikan password' : 'Lihat password');
+    return;
+  }
   if(e.target.id === 'buyModal'){ return closeBuyModal(); }
   const actEl = e.target.closest('[data-act]');
   if(actEl){
@@ -1093,6 +1307,46 @@ document.addEventListener('click', async e => {
         await refresh();
         toast(isOrd ? 'Pesanan dibatalkan' : 'Top up dibatalkan');
         return go(isOrd ? 'riwayat' : 'topup');
+      }
+      if(a === 'fb-google') return fbGoogle();
+      if(a === 'tg-link' || a === 'tg-unlink' || a === 'dl' || a === 'file-del'){
+        try{
+          if(a === 'tg-link'){
+            const r = await api('/api/me/telegram-link', {method:'POST'});
+            window.open(r.url, '_blank', 'noopener');
+            return toast('Buka bot, lalu tekan Start. Kode berlaku 10 menit.');
+          }
+          if(a === 'tg-unlink'){
+            if(!confirm('Putuskan Telegram dari akun ini?')) return;
+            await api('/api/me/telegram', {method:'DELETE'});
+            await refresh();
+            return render();
+          }
+          if(a === 'dl'){
+            const res = await fetch('/api/download/' + actEl.dataset.t, {headers: {Authorization: 'Bearer ' + token}});
+            if(!res.ok){ const j = await res.json().catch(() => ({})); return toast(j.error || 'Gagal mengunduh'); }
+            const url = URL.createObjectURL(await res.blob());
+            const link = document.createElement('a');
+            link.href = url; link.download = actEl.dataset.n;
+            document.body.appendChild(link); link.click(); link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 4000);
+            await refresh();
+            return render();
+          }
+          if(a === 'file-del'){
+            if(!confirm('Hapus file ini dari produk?')) return;
+            await api('/api/admin/products/' + actEl.dataset.p + '/files/' + actEl.dataset.f, {method:'DELETE'});
+            toast('File dihapus');
+            return reload();
+          }
+        }catch(err){ toast(err.message); }
+        return;
+      }
+      if(a === 'kelola-tab'){
+        kelolaTab = actEl.dataset.t;
+        render();
+        window.scrollTo({top: 0, behavior: 'smooth'});
+        return;
       }
       if(a === 'panel-test'){
         const r = await api('/api/admin/products/' + id + '/panel/test', {method:'POST'});
@@ -1252,6 +1506,7 @@ document.addEventListener('submit', async e => {
       }});
       window.__pendingImg = null;
       toast('Produk ditambahkan');
+      kelolaTab = 'list';
       return reload();
     }
     if(f.classList.contains('stockform')){
@@ -1287,6 +1542,11 @@ document.addEventListener('submit', async e => {
     if(f.classList.contains('linkform')){
       await api('/api/admin/products/' + f.dataset.link, {method:'PATCH', body:{links: fd.links || ''}});
       toast('Daftar link disimpan');
+      return reload();
+    }
+    if(f.dataset.rent){
+      await api('/api/admin/products/' + f.dataset.rent + '/rent', {method:'PATCH', body: fd});
+      toast('Pengaturan sewa disimpan');
       return reload();
     }
     if(f.dataset.panel){
