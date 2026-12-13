@@ -451,7 +451,7 @@ const CSP = [
   "font-src 'self' https://fonts.gstatic.com data:",
   "img-src 'self' data: blob: https:",
   "media-src 'self' blob:",
-  "connect-src 'self' https://oauth2.googleapis.com",
+  "connect-src 'self' https://oauth2.googleapis.com https://accounts.google.com",
   "frame-src https://accounts.google.com",
   "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'"
 ].join('; ');
