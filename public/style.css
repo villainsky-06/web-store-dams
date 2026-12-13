@@ -436,3 +436,12 @@ img.proof.zoom{max-height:80vh;cursor:zoom-out}
 .dlprodform .btn{flex:none;width:auto;height:40px;padding:0 14px;font-size:12px}
 
 .gis-wrap{display:flex;justify-content:center;min-height:44px;margin-top:18px}
+
+/* Toast: pesan panjang dibungkus (tidak keluar layar), ok = biru, err = merah */
+.toast{display:flex;align-items:flex-start;gap:8px;white-space:normal;width:max-content;max-width:min(calc(100vw - 32px),420px);text-align:left;line-height:1.45;border-radius:14px}
+.toast span{min-width:0;overflow-wrap:anywhere}
+.toast .ic{flex:none;margin-top:2px}
+.toast.ok{border-color:rgba(14,165,233,.55)}
+.toast.ok .ic{color:var(--neon)}
+.toast.err{border-color:rgba(239,68,68,.7);background:linear-gradient(145deg,rgba(127,29,29,.92),rgba(69,10,10,.92));color:#fee2e2}
+.toast.err .ic{color:#f87171}

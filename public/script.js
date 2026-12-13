@@ -18,6 +18,7 @@ const ICONS = {
   back:'<path d="M19 12H5M12 19l-7-7 7-7"/>',
   cart:'<circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6"/>',
   check:'<path d="M20 6 9 17l-5-5"/>',
+  x:'<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
   download:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
   sparkle:'<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
   lock:'<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
@@ -104,12 +105,17 @@ async function copyText(v){
   }
 }
 
-function toast(msg){
+/* Pesan gagal/error otomatis memakai ikon silang merah; pesan sukses memakai ceklis biru. */
+const TOAST_ERR_RE = /gagal|error|salah|ditolak|terputus|tidak|belum|habis|kedaluwarsa|kedaluarsa|terlalu|harus|wajib|dikunci|kosong|invalid|percobaan/i;
+function toast(msg, kind){
   const t = $('#toast');
-  t.innerHTML = `${ic('check')}<span>${esc(msg)}</span>`;
+  const text = String(msg ?? '');
+  const isErr = kind === 'err' || (kind !== 'ok' && TOAST_ERR_RE.test(text));
+  t.className = 'toast ' + (isErr ? 'err' : 'ok');
+  t.innerHTML = `${ic(isErr ? 'x' : 'check')}<span>${esc(text)}</span>`;
   t.classList.add('show');
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => t.classList.remove('show'), 2400);
+  toast._t = setTimeout(() => t.classList.remove('show'), isErr ? 3600 : 2400);
 }
 function downscale(dataUrl, max, cb){
   const im = new Image();
