@@ -416,3 +416,12 @@ img.proof.zoom{max-height:80vh;cursor:zoom-out}
 .bottomnav .nav-item:focus{-webkit-tap-highlight-color:transparent;background:none;box-shadow:none}
 .bottomnav .nav-item:focus:not(:focus-visible){outline:none}
 .bottomnav .nav-item:focus-visible{outline:2px solid var(--neon);outline-offset:-4px;border-radius:50%}
+
+/* ===== Efek hero Home ===== */
+.fx-track{display:inline-block;letter-spacing:-.02em}
+.fx-track.go{animation:trackOpen 3s cubic-bezier(.22,1,.36,1) forwards}
+@keyframes trackOpen{from{letter-spacing:-.02em}to{letter-spacing:.12em}}
+#fxScr{display:inline-block;white-space:nowrap;font-variant-numeric:tabular-nums}
+.fx-type.typing::after{content:"|";margin-left:2px;color:var(--neon);animation:caretBlink 1s steps(1) infinite}
+.fx-type.done::after{opacity:0;transition:opacity .4s}
+@keyframes caretBlink{50%{opacity:0}}

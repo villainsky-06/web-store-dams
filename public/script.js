@@ -493,7 +493,7 @@ function viewHome(){
     <section class="hero glass" data-anim>
       <span class="tag">${ic('sparkle')} Toko Digital Terpercaya</span>
       <h1>Selamat datang di <span class="neon">DAMSSTORE</span></h1>
-      <p>Temukan produk digital pilihanmu: bot, script, top up, akun premium, dan lainnya.</p>
+      <p>Temukan produk digital pilihanmu: bot, script, akun premium, dan lainnya.</p>
       <button class="btn" data-go="produk">${ic('cart')} Belanja Sekarang</button>
     </section>
     ${searchHTML()}
