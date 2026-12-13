@@ -1661,6 +1661,44 @@ app.get('/api/download/:token', auth, (req, res) => {
   res.download(fp, d.name);
 });
 
+/* ---------- Unduh langsung lewat tiket sekali pakai (browser mengunduh sendiri, tanpa muat ke memori) ---------- */
+const dlTickets = new Map(); /* ticket -> { token, exp } */
+setInterval(() => { const now = Date.now(); for (const [k, v] of dlTickets) if (v.exp < now) dlTickets.delete(k); }, 60e3).unref();
+
+function findDownload(token) {
+  const t = db.transactions.find(x => (x.downloads || []).some(d => d.token === token));
+  if (!t) return null;
+  return { trx: t, d: t.downloads.find(x => x.token === token) };
+}
+
+app.post('/api/download/:token/ticket', auth, (req, res) => {
+  const f = findDownload(req.params.token);
+  if (!f || f.trx.username !== req.user.username) return res.status(404).json({ error: 'File tidak ditemukan' });
+  const { d } = f;
+  if (Date.now() > d.expiresAt) return res.status(410).json({ error: 'Link unduh sudah kedaluwarsa' });
+  if (d.max > 0 && d.count >= d.max) return res.status(410).json({ error: 'Batas unduh sudah habis, hubungi owner' });
+  if (!fs.existsSync(path.join(FILES_DIR, d.stored))) return res.status(404).json({ error: 'File tidak tersedia, hubungi owner' });
+  const ticket = crypto.randomBytes(24).toString('hex');
+  dlTickets.set(ticket, { token: d.token, exp: Date.now() + 60e3 });
+  res.json({ url: '/api/dl/' + ticket });
+});
+
+app.get('/api/dl/:ticket', (req, res) => {
+  const tk = dlTickets.get(req.params.ticket);
+  dlTickets.delete(req.params.ticket); /* sekali pakai */
+  if (!tk || Date.now() > tk.exp) return res.status(410).send('Link unduh sudah tidak berlaku. Ulangi dari menu Riwayat.');
+  const f = findDownload(tk.token);
+  if (!f) return res.status(404).send('File tidak ditemukan');
+  const { d } = f;
+  if (Date.now() > d.expiresAt) return res.status(410).send('Link unduh sudah kedaluwarsa');
+  if (d.max > 0 && d.count >= d.max) return res.status(410).send('Batas unduh sudah habis, hubungi owner');
+  const fp = path.join(FILES_DIR, d.stored);
+  if (!fs.existsSync(fp)) return res.status(404).send('File tidak tersedia, hubungi owner');
+  d.count++;
+  saveDb();
+  res.download(fp, d.name);
+});
+
 /* ---------- Admin: batas unduh (global dan per produk) ---------- */
 app.patch('/api/admin/settings/downloads', auth, adminOnly, (req, res) => {
   const max = Number(req.body && req.body.max), days = Number(req.body && req.body.days);
