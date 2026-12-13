@@ -434,3 +434,5 @@ img.proof.zoom{max-height:80vh;cursor:zoom-out}
 #dlSettingsForm .row-in{align-items:flex-end}
 #dlSettingsForm .row-in .btn{flex:1 1 100%;width:100%;height:44px;padding:0 18px;font-size:13px;margin-top:4px}
 .dlprodform .btn{flex:none;width:auto;height:40px;padding:0 14px;font-size:12px}
+
+.gis-wrap{display:flex;justify-content:center;min-height:44px;margin-top:18px}

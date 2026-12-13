@@ -423,6 +423,7 @@ function render(opts = {}){
   document.body.classList.toggle('is-admin', isAdmin());
   /* Kolom pencarian hanya di Home dan Produk */
   renderNav();
+  if(route === 'login'){ gisTries = 0; setTimeout(renderGoogleButton, 0); }
   const views = {home:viewHome, produk:viewProduk, detail:viewDetail, login:viewLogin, riwayat:viewRiwayat,
     profile:viewProfile, edit:viewEdit, topup:viewTopup, pay:viewPay, dashboard:viewDashboard, kelola:viewKelola};
   const app = $('#app');
@@ -661,7 +662,7 @@ function viewLogin(){
     <section class="auth glass" data-anim>
       <div class="brandmini">DAMS<span>STORE</span></div>
       <p class="muted" style="text-align:center;margin-top:10px;font-size:14px">${pending ? 'Silakan masuk untuk melanjutkan.' : 'Masuk untuk mengakses akunmu.'}</p>
-      ${hasGoogle ? `<button class="btn google full" data-act="google" style="margin-top:18px">${GOOGLE_G} Lanjutkan dengan Google</button><div class="divider">atau</div>` : ''}
+      ${hasGoogle ? '<div id="gisBtn" class="gis-wrap"></div><div class="divider">atau</div>' : ''}
       <div class="tabs">
         <button class="${!isReg ? 'on' : ''}" data-act="authmode" data-m="login">Masuk</button>
         <button class="${isReg ? 'on' : ''}" data-act="authmode" data-m="register">Daftar</button>
@@ -1297,9 +1298,20 @@ async function startTopup(amount, method){
   }
 }
 
+/* Tombol resmi Google: membuka popup saat diklik (lebih andal daripada One Tap / prompt) */
+let gisTries = 0;
+function renderGoogleButton(){
+  const el = document.getElementById('gisBtn');
+  if(!el) return;
+  if(!window.google?.accounts?.id){
+    if(gisTries++ < 25) setTimeout(renderGoogleButton, 300);
+    return;
+  }
+  el.innerHTML = '';
+  google.accounts.id.renderButton(el, {theme:'filled_black', size:'large', text:'continue_with', shape:'pill', width: Math.min(360, el.offsetWidth || 320)});
+}
 function openGooglePicker(){
-  if(window.google?.accounts?.id) return google.accounts.id.prompt();
-  toast('Login Google belum aktif. Isi GOOGLE_CLIENT_ID di .env');
+  toast('Tekan tombol Google di atas untuk masuk');
 }
 
 function initGoogle(){
@@ -1309,6 +1321,7 @@ function initGoogle(){
   s.src = 'https://accounts.google.com/gsi/client';
   s.async = true;
   s.onload = () => {
+    renderGoogleButton();
     google.accounts.id.initialize({
       client_id: id,
       callback: async resp => {
