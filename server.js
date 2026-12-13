@@ -525,6 +525,33 @@ const pendingAuth = new Map(); /* pendingId -> data pendaftaran/login yang menun
 setInterval(() => { const now = Date.now(); for (const [k, p] of pendingAuth) if (now > p.expires + 60e3) pendingAuth.delete(k); }, 60e3).unref();
 
 function smtpEnabled() { return !!(env.SMTP_HOST && env.SMTP_USER && env.SMTP_PASS); }
+/* Jika BREVO_API_KEY diisi, email dikirim lewat API HTTP Brevo (HTTPS, tidak diblokir Railway) */
+function brevoApiEnabled() { return !!env.BREVO_API_KEY; }
+
+function parseFrom(v) {
+  const m = String(v || '').match(/^\s*"?([^<"]*?)"?\s*<([^>]+)>\s*$/);
+  if (m) return { name: m[1].trim() || STORE_NAME, email: m[2].trim() };
+  return { name: STORE_NAME, email: String(v || env.SMTP_USER || '').trim() };
+}
+
+async function sendViaBrevoApi({ to, subject, html }) {
+  const from = parseFrom(env.SMTP_FROM || env.SMTP_USER);
+  const url = env.BREVO_API_URL || 'https://api.brevo.com/v3/smtp/email';
+  const r = await fetch(url, {
+    method: 'POST',
+    headers: { 'api-key': env.BREVO_API_KEY, 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ sender: from, to: [{ email: to }], subject, htmlContent: html })
+  });
+  if (!r.ok) {
+    let detail = '';
+    try { detail = (await r.json()).message || ''; } catch (_) {}
+    const err = new Error(detail || `HTTP ${r.status}`);
+    err.code = r.status === 401 ? 'BREVO_AUTH' : 'BREVO_HTTP';
+    err.status = r.status;
+    throw err;
+  }
+  return true;
+}
 let mailer = null;
 function getMailer() {
   if (!mailer) {
@@ -547,6 +574,8 @@ function getMailer() {
 
 /* Pesan error SMTP yang mudah dipahami untuk pemilik toko */
 function smtpErrorMessage(e) {
+  if (e && e.code === 'BREVO_AUTH') return 'API key Brevo ditolak. Cek BREVO_API_KEY di Railway (harus API key, bukan SMTP key).';
+  if (e && e.code === 'BREVO_HTTP') return `Brevo API menolak pengiriman: ${String(e.message).slice(0, 160)}. Pastikan email pengirim (SMTP_FROM) sudah Verified di Brevo.`;
   const code = e && (e.code || e.responseCode);
   if (code === 'EAUTH' || e.responseCode === 535) return 'Login SMTP ditolak. Cek SMTP_USER dan SMTP_PASS (Gmail wajib pakai App Password).';
   if (['ECONNECTION', 'ETIMEDOUT', 'ESOCKET', 'ECONNREFUSED', 'ENOTFOUND', 'EDNS'].includes(code)) return `Tidak bisa terhubung ke server SMTP (kode: ${code}). Cek SMTP_HOST dan SMTP_PORT.`;
@@ -560,7 +589,7 @@ const otpHash = (id, code) => crypto.createHash('sha256').update(id + ':' + code
 const newCode = () => String(crypto.randomInt(100000, 1000000));
 
 async function sendOtpMail(to, name, code, label) {
-  if (!smtpEnabled()) {
+  if (!smtpEnabled() && !brevoApiEnabled()) {
     /* SMTP belum diisi: kode tetap wajib dimasukkan, hanya dicetak di log server (untuk tes lokal) */
     console.log(`[OTP] ${label} untuk ${to}: ${code}`);
     return;
@@ -575,10 +604,12 @@ async function sendOtpMail(to, name, code, label) {
         <p style="margin:16px 0 0;color:#7fa9b8;font-size:12px">Kode berlaku 5 menit. Jangan bagikan kode ini kepada siapa pun.</p>
       </div>
     </div>`;
+  const subject = `[${STORE_NAME}] Kode ${label}: ${code}`;
+  if (brevoApiEnabled()) return sendViaBrevoApi({ to, subject, html });
   await getMailer().sendMail({
     from: env.SMTP_FROM || `"${STORE_NAME}" <${env.SMTP_USER}>`,
     to,
-    subject: `[${STORE_NAME}] Kode ${label}: ${code}`,
+    subject,
     html
   });
 }
