@@ -374,6 +374,9 @@ function scrambleTo(el, final, dur){
   frame();
 }
 function typeInto(el, text, speed){
+  /* Kunci tinggi paragraf sebesar teks penuh supaya halaman di bawahnya tidak naik-turun saat mengetik */
+  const h = el.getBoundingClientRect().height;
+  if(h) el.style.minHeight = h + 'px';
   el.textContent = '';
   el.classList.remove('done');
   el.classList.add('typing');
