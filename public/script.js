@@ -18,6 +18,7 @@ const ICONS = {
   back:'<path d="M19 12H5M12 19l-7-7 7-7"/>',
   cart:'<circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6"/>',
   check:'<path d="M20 6 9 17l-5-5"/>',
+  download:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
   sparkle:'<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
   lock:'<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   image:'<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>',
@@ -694,7 +695,7 @@ function viewRiwayat(){
         ${t.manual && ['Menunggu pembayaran','Verifikasi admin'].includes(t.status) ? `<button class="btn small" data-go="pay" data-p="${esc(t.id)}" style="align-self:flex-start">${t.status === 'Menunggu pembayaran' ? 'Bayar' : 'Lihat'}</button>` : ''}
         ${t.type === 'sewa' && t.expiresAt ? `<div class="muted small">Sewa ${t.rentQty} ${t.rentUnit === 'bulan' ? 'bulan' : 'hari'}, berlaku sampai ${fmtDate(t.expiresAt)}${new Date(t.expiresAt) < new Date() ? ' (sudah berakhir)' : ''}</div>` : ''}
         ${t.status === 'Diproses' ? `<p class="muted small">Panel sedang dibuat, mohon tunggu sebentar. Data login akan muncul di sini.</p>` : ''}
-        ${(t.downloads || []).map(d => `<button class="btn small" data-act="dl" data-t="${esc(d.token)}" data-n="${esc(d.name)}" style="align-self:flex-start">${ic('check')} Unduh ${esc(d.name)} ${d.left === null ? '<span class="muted small">(tanpa batas)</span>' : d.left > 0 ? `<span class="muted small">(sisa ${d.left}x)</span>` : '<span class="muted small">(batas habis)</span>'} </button>`).join('')}
+        ${(t.downloads || []).map(d => `<button class="btn small" data-act="dl" data-t="${esc(d.token)}" data-n="${esc(d.name)}" style="align-self:flex-start">${ic('download')} Unduh ${esc(d.name)} ${d.left === null ? '<span class="muted small">(tanpa batas)</span>' : d.left > 0 ? `<span class="muted small">(sisa ${d.left}x)</span>` : '<span class="muted small">(batas habis)</span>'} </button>`).join('')}
         ${PAID_WAIT.includes(t.status) ? ownerContactHTML(t) : ''}
         ${t.status === 'Menunggu admin' ? `<p class="muted small">Pesanan sudah dibayar dan sedang diproses admin. Detail akan muncul di sini.</p>` : ''}
       </div>`).join('')

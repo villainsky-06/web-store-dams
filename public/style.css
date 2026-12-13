@@ -429,3 +429,8 @@ img.proof.zoom{max-height:80vh;cursor:zoom-out}
 .upbar{height:8px;border-radius:99px;background:var(--field);overflow:hidden;border:1px solid var(--glass-border)}
 .upbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--neon),var(--neon2));box-shadow:0 0 12px var(--neon);transition:width .2s linear}
 .upprog span{display:block;margin-top:4px;word-break:break-all}
+
+/* Form batas unduh: tombol simpan ukuran pas dan sejajar dengan input */
+#dlSettingsForm .row-in{align-items:flex-end}
+#dlSettingsForm .row-in .btn{flex:1 1 100%;width:100%;height:44px;padding:0 18px;font-size:13px;margin-top:4px}
+.dlprodform .btn{flex:none;width:auto;height:40px;padding:0 14px;font-size:12px}
