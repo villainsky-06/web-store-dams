@@ -1493,15 +1493,14 @@ document.addEventListener('click', async e => {
             return render();
           }
           if(a === 'dl'){
-            const res = await fetch('/api/download/' + actEl.dataset.t, {headers: {Authorization: 'Bearer ' + token}});
-            if(!res.ok){ const j = await res.json().catch(() => ({})); return toast(j.error || 'Gagal mengunduh'); }
-            const url = URL.createObjectURL(await res.blob());
+            /* Browser mengunduh langsung dari URL sekali pakai, tidak memuat file besar ke memori */
+            const r = await api('/api/download/' + actEl.dataset.t + '/ticket', {method:'POST'});
             const link = document.createElement('a');
-            link.href = url; link.download = actEl.dataset.n;
+            link.href = r.url; link.download = actEl.dataset.n;
             document.body.appendChild(link); link.click(); link.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 4000);
-            await refresh();
-            return render();
+            toast('Unduhan dimulai. Cek notifikasi download di HP kamu.');
+            setTimeout(async () => { await refresh(); render(); }, 2500);
+            return;
           }
           if(a === 'file-del'){
             if(!confirm('Hapus file ini dari produk?')) return;
