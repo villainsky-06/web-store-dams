@@ -301,6 +301,10 @@ function publicUser(u) {
 
 /* ================= FILE PRODUK ================= */
 const FILES_DIR = path.join(path.dirname(DB_FILE), 'files');
+const UPLOAD_TMP = path.join(path.dirname(DB_FILE), 'tmp');
+fs.mkdirSync(UPLOAD_TMP, { recursive: true });
+for (const f of fs.readdirSync(UPLOAD_TMP)) { try { fs.unlinkSync(path.join(UPLOAD_TMP, f)); } catch (_) {} } /* bersihkan sisa upload yang gagal */
+function removeTmp(p) { if (p) { try { fs.unlinkSync(p); } catch (_) {} } }
 const ALLOWED_EXT = new Set(['apk', 'zip', 'rar', '7z', 'tar', 'gz', 'py', 'js', 'ts', 'jsx', 'tsx', 'json', 'html', 'css', 'php', 'java', 'kt', 'c', 'cpp', 'h', 'cs', 'go', 'rs', 'rb', 'sql', 'txt', 'md', 'pdf', 'xml', 'yml', 'yaml', 'csv', 'sh', 'lua', 'dart', 'swift']);
 /* Batas unduh diatur owner: global (db.settings.downloads) dan bisa ditimpa per produk (product.dlMax).
    max 0 = tanpa batas. Pengaturan hanya berlaku untuk pembelian baru. */
@@ -309,16 +313,20 @@ function dlMaxGlobal() { const d = db.settings && db.settings.downloads; return 
 function dlMaxFor(product) { return Number.isInteger(product && product.dlMax) ? product.dlMax : dlMaxGlobal(); }
 
 /* File disimpan dengan nama acak. File yang berbahaya (.exe, .bat, .msi, dll.) tidak diizinkan. */
-function saveProductFile(product, buf, originalName) {
+/* srcPath = file sementara hasil upload (disk). Dipindah ke folder file produk tanpa dimuat ke memori. */
+function saveProductFile(product, srcPath, originalName, size) {
   const ext = path.extname(String(originalName || '')).slice(1).toLowerCase();
-  if (!ALLOWED_EXT.has(ext)) throw new Error('Jenis file tidak diizinkan: .' + ext);
-  if (!buf || !buf.length) throw new Error('File kosong');
+  if (!ALLOWED_EXT.has(ext)) { removeTmp(srcPath); throw new Error('Jenis file tidak diizinkan: .' + ext); }
+  if (!size) { removeTmp(srcPath); throw new Error('File kosong'); }
   fs.mkdirSync(FILES_DIR, { recursive: true });
   const id = crypto.randomBytes(12).toString('hex');
   const stored = id + '.' + ext;
-  fs.writeFileSync(path.join(FILES_DIR, stored), buf, { mode: 0o600 });
+  const dest = path.join(FILES_DIR, stored);
+  try { fs.renameSync(srcPath, dest); }
+  catch (_) { fs.copyFileSync(srcPath, dest); removeTmp(srcPath); }
+  try { fs.chmodSync(dest, 0o600); } catch (_) {}
   const name = path.basename(String(originalName)).replace(/[^\w.\- ()\[\]]/g, '_').slice(0, 120);
-  const entry = { id, name, stored, size: buf.length };
+  const entry = { id, name, stored, size };
   product.files = [...(product.files || []), entry];
   saveDb();
   return entry;
@@ -408,7 +416,9 @@ async function handleTgMessage(m) {
       const fr = await fetch(`${TG_API}/file/bot${env.TELEGRAM_BOT_TOKEN}/${f.file_path}`);
       if (!fr.ok) throw new Error('Gagal mengunduh file dari Telegram');
       const buf = Buffer.from(await fr.arrayBuffer());
-      const saved = saveProductFile(product, buf, m.document.file_name || 'file');
+      const tmp = path.join(UPLOAD_TMP, crypto.randomBytes(16).toString('hex'));
+      fs.writeFileSync(tmp, buf);
+      const saved = saveProductFile(product, tmp, m.document.file_name || 'file', buf.length);
       return reply(`File "${esc(saved.name)}" tersimpan untuk ${esc(product.name)}.`);
     } catch (e) {
       return reply('Gagal menyimpan file: ' + esc(e.message));
@@ -422,6 +432,7 @@ async function sendFilesToTelegram(trx) {
   const u = db.users[trx.username];
   if (!u || !u.telegramChatId || !env.TELEGRAM_BOT_TOKEN) return;
   for (const d of trx.downloads || []) {
+    if (d.size > 45 * 1024 * 1024) { console.log('[bot] file terlalu besar untuk Telegram, unduh dari website:', d.name); continue; }
     try {
       const buf = fs.readFileSync(path.join(FILES_DIR, d.stored));
       const fd = new FormData();
@@ -1724,12 +1735,16 @@ app.patch('/api/admin/products/:id/downloads', auth, adminOnly, (req, res) => {
 });
 
 /* ---------- Admin: upload dan hapus file produk ---------- */
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 100 * 1024 * 1024, files: 1 } });
+const upload = multer({
+  storage: multer.diskStorage({ destination: UPLOAD_TMP, filename: (req, file, cb) => cb(null, crypto.randomBytes(16).toString('hex')) }),
+  limits: { fileSize: 1024 * 1024 * 1024, files: 1 }
+});
 /* Pulihkan database dari file backup (db.json). Database yang sekarang disimpan dulu sebagai cadangan. */
 app.post('/api/admin/restore', auth, adminOnly, upload.single('file'), (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'Pilih file db.json terlebih dahulu' });
   let data;
-  try { data = JSON.parse(req.file.buffer.toString('utf8')); } catch (e) { return res.status(400).json({ error: 'File bukan JSON yang valid' }); }
+  try { data = JSON.parse(fs.readFileSync(req.file.path, 'utf8')); } catch (e) { removeTmp(req.file.path); return res.status(400).json({ error: 'File bukan JSON yang valid' }); }
+  removeTmp(req.file.path);
   const valid = data && typeof data === 'object' && data.users && typeof data.users === 'object' &&
     Array.isArray(data.products) && Array.isArray(data.transactions) && Array.isArray(data.topups) && Array.isArray(data.categories);
   if (!valid) return res.status(400).json({ error: 'Struktur db.json tidak sesuai dengan aplikasi ini' });
@@ -1748,7 +1763,7 @@ app.post('/api/admin/products/:id/files', auth, adminOnly, upload.single('file')
   if (!p) return res.status(404).json({ error: 'Produk tidak ditemukan' });
   if (!req.file) return res.status(400).json({ error: 'Pilih file terlebih dahulu' });
   try {
-    const f = saveProductFile(p, req.file.buffer, req.file.originalname);
+    const f = saveProductFile(p, req.file.path, req.file.originalname, req.file.size);
     res.json({ file: { id: f.id, name: f.name, size: f.size } });
   } catch (e) {
     res.status(400).json({ error: e.message });
@@ -1768,7 +1783,7 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Endpoint tidak dite
 
 /* Penanganan error terpusat: pesan umum ke browser, detail hanya di log server */
 app.use((err, req, res, next) => {
-  if (err && err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'Ukuran file melebihi 100 MB' });
+  if (err && err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'Ukuran file melebihi 1 GB' });
   if (err && err.type === 'entity.too.large') return res.status(413).json({ error: 'Data terlalu besar' });
   if (err && err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Format data tidak valid' });
   console.error('[error]', err && err.stack ? err.stack : err);
@@ -1782,8 +1797,9 @@ function lanAddresses() {
     .map(i => i.address);
 }
 
-app.listen(PORT, () => {
+const httpServer = app.listen(PORT, () => {
   console.log(`${STORE_NAME} berjalan di http://localhost:${PORT}`);
   tgInit();
   for (const ip of lanAddresses()) console.log(`Buka dari HP (Wi-Fi yang sama): http://${ip}:${PORT}`);
 });
+httpServer.requestTimeout = 60 * 60 * 1000; /* upload file besar dari HP: beri waktu hingga 1 jam */
