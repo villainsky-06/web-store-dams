@@ -327,13 +327,12 @@ async function go(r, p = null, opts = {}){
 }
 
 /* ============ RENDER ============ */
-/* ===== Efek hero Home: tracking melebar, huruf acak lalu terbentuk, dan teks diketik ===== */
-let heroFxPlayed = false, heroFxUntil = 0, heroFxTimer = null;
+/* ===== Efek hero Home: DAMSSTORE di-scramble dan paragraf diketik, berulang selama di Home ===== */
 const FX_CHARS = '!<>-_\\/[]{}=+*^?#ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+let heroFxTok = 0, heroFxTimer = null;
 function scrambleTo(el, final, dur){
   const start = performance.now();
   const len = final.length;
-  let last = 0;
   const frame = () => {
     const t = Math.min(1, (performance.now() - start) / dur);
     const locked = Math.floor(t * len * 1.1);
@@ -349,43 +348,51 @@ function scrambleTo(el, final, dur){
   frame();
 }
 function typeInto(el, text, speed){
-  const caret = el;
-  caret.textContent = '';
-  caret.classList.add('typing');
+  el.textContent = '';
+  el.classList.remove('done');
+  el.classList.add('typing');
   let i = 0;
   const id = setInterval(() => {
-    caret.textContent = text.slice(0, ++i);
+    el.textContent = text.slice(0, ++i);
     if(i >= text.length){
       clearInterval(id);
-      setTimeout(() => caret.classList.add('done'), 1500);
+      setTimeout(() => el.classList.add('done'), 1500);
     }
   }, speed);
 }
-/* Efek dijadwalkan setelah render berhenti (debounce), supaya tidak hilang karena render ulang */
+function stopHeroFx(){ heroFxTok++; clearTimeout(heroFxTimer); }
 function scheduleHeroFx(){
+  stopHeroFx();
   if(route !== 'home') return;
-  clearTimeout(heroFxTimer);
-  heroFxTimer = setTimeout(playHeroFx, 700);
+  const tok = heroFxTok;
+  heroFxTimer = setTimeout(() => startHeroFx(tok), 700);
 }
-function playHeroFx(){
-  if(route !== 'home') return;
+function startHeroFx(tok){
+  if(tok !== heroFxTok || route !== 'home') return;
   if(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  /* Tunggu splash selesai supaya efeknya terlihat (bukan di balik splash) */
+  /* Mulai setelah loading/splash selesai */
   const sp = $('#splash');
-  if(sp && !sp.classList.contains('gone')){ scheduleHeroFx(); return; }
-  const track = $('#fxTrack'), scr = $('#fxScr'), p = $('#fxType');
-  if(!track || !scr || !p) return;
-  heroFxPlayed = true;
-  heroFxUntil = Date.now() + 4500;   /* selama animasi berjalan, render ulang akan memutar ulang di elemen baru */
-  track.classList.add('go');                                  /* jarak huruf melebar pelan */
-  setTimeout(() => scrambleTo(scr, 'DAMSSTORE', 1500), 300); /* acak lalu membentuk DAMSSTORE */
-  const full = p.textContent;
-  setTimeout(() => typeInto(p, full, 28), 2000);              /* teks bawah diketik */
+  if(sp && !sp.classList.contains('gone')){ heroFxTimer = setTimeout(() => startHeroFx(tok), 300); return; }
+  heroFxCycle(tok);
+}
+function heroFxCycle(tok){
+  if(tok !== heroFxTok || route !== 'home') return;
+  const scr = $('#fxScr'), p = $('#fxType');
+  if(!scr || !p){ heroFxTimer = setTimeout(() => heroFxCycle(tok), 300); return; }
+  const full = p.dataset.text || p.textContent;
+  scrambleTo(scr, 'DAMSSTORE', 1500);                                 /* DAMSSTORE: acak lalu terbentuk */
+  setTimeout(() => {
+    if(tok !== heroFxTok) return;
+    const el = $('#fxType');
+    if(el) typeInto(el, full, 28);                                    /* paragraf: diketik */
+  }, 1600);
+  /* Ulangi setelah diketik + jeda 3 detik */
+  heroFxTimer = setTimeout(() => heroFxCycle(tok), 1600 + full.length * 28 + 3000);
 }
 
 function render(opts = {}){
   if(!categories().includes(category)) category = 'Semua';
-  if(route !== 'home'){ heroFxPlayed = false; clearTimeout(heroFxTimer); }
+  if(route !== 'home') stopHeroFx();
   document.documentElement.dataset.theme = theme();
   document.body.classList.toggle('is-admin', isAdmin());
   /* Kolom pencarian hanya di Home dan Produk */
@@ -396,7 +403,7 @@ function render(opts = {}){
   if(bannerVideo && bannerVideo.parentNode) bannerVideo.remove();   /* dilepas sebentar lalu dipasang lagi di tick yang sama, jadi tidak berhenti */
   app.innerHTML = (views[route] || viewHome)() + (['home','produk','riwayat','topup','pay','profile','edit','detail'].includes(route) ? footerHTML() : '');
   app.style.opacity = ''; app.style.transform = '';
-  if(route === 'home' && (!heroFxPlayed || Date.now() < heroFxUntil)) scheduleHeroFx();
+  if(route === 'home') scheduleHeroFx();
   mountBannerVideo();
   initMarquee();
   if(opts.anim) enterItems('#app [data-anim]');
@@ -550,8 +557,8 @@ function viewHome(){
     ${banner()}
     <section class="hero glass" data-anim>
       <span class="tag">${ic('sparkle')} Toko Digital Terpercaya</span>
-      <h1><span class="fx-track" id="fxTrack">Selamat datang di</span> <span class="neon" id="fxScr">DAMSSTORE</span></h1>
-      <p class="fx-type" id="fxType">Temukan produk digital pilihanmu: bot, script, top up, akun premium, dan lainnya.</p>
+      <h1>Selamat datang di <span class="neon" id="fxScr">DAMSSTORE</span></h1>
+      <p class="fx-type" id="fxType" data-text="Temukan produk digital pilihanmu: bot, script, top up, akun premium, dan lainnya.">Temukan produk digital pilihanmu: bot, script, top up, akun premium, dan lainnya.</p>
       <button class="btn" data-go="produk">${ic('cart')} Belanja Sekarang</button>
     </section>
     ${searchHTML()}
