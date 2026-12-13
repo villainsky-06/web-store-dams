@@ -1769,6 +1769,22 @@ app.post('/api/admin/products/:id/files', auth, adminOnly, upload.single('file')
     res.status(400).json({ error: e.message });
   }
 });
+/* Ubah nama file yang sudah diupload. Ekstensi asli tetap dijaga. Pesanan yang sudah ada ikut memakai nama baru. */
+app.patch('/api/admin/products/:id/files/:fid', auth, adminOnly, (req, res) => {
+  const p = db.products.find(x => x.id === req.params.id);
+  const f = p && (p.files || []).find(x => x.id === req.params.fid);
+  if (!f) return res.status(404).json({ error: 'File tidak ditemukan' });
+  const raw = path.basename(String((req.body && req.body.name) || '')).replace(/[^\w.\- ()\[\]]/g, '_').trim();
+  if (!raw) return res.status(400).json({ error: 'Nama file tidak boleh kosong' });
+  const ext = path.extname(f.name).toLowerCase();
+  const base = raw.replace(/\.[^.]*$/, '').trim().slice(0, 100) || 'file';
+  const name = base + ext;
+  f.name = name;
+  for (const t of db.transactions) for (const d of t.downloads || []) if (d.fileId === f.id) d.name = name;
+  saveDb();
+  res.json({ file: { id: f.id, name: f.name, size: f.size } });
+});
+
 app.delete('/api/admin/products/:id/files/:fid', auth, adminOnly, (req, res) => {
   const p = db.products.find(x => x.id === req.params.id);
   const f = p && (p.files || []).find(x => x.id === req.params.fid);
