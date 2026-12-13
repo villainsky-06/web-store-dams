@@ -4,7 +4,8 @@
   "description": "Web store DAMSSTORE dengan saldo, topup Meldapay, dan notifikasi Telegram",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test-smtp": "node scripts/test-smtp.js"
   },
   "engines": {
     "node": ">=18"

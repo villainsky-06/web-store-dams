@@ -529,14 +529,31 @@ let mailer = null;
 function getMailer() {
   if (!mailer) {
     const nodemailer = require('nodemailer');
+    const port = Number(env.SMTP_PORT) || 587;
     mailer = nodemailer.createTransport({
       host: env.SMTP_HOST,
-      port: Number(env.SMTP_PORT) || 587,
-      secure: String(env.SMTP_SECURE || 'false') === 'true',
-      auth: { user: env.SMTP_USER, pass: env.SMTP_PASS }
+      port,
+      /* Port 465 = SSL langsung; port 587 = STARTTLS (otomatis) */
+      secure: port === 465 || String(env.SMTP_SECURE || '').toLowerCase() === 'true',
+      auth: { user: env.SMTP_USER, pass: env.SMTP_PASS },
+      /* Jangan menggantung lama kalau server SMTP tidak bisa dihubungi */
+      connectionTimeout: 15000,
+      greetingTimeout: 15000,
+      socketTimeout: 20000
     });
   }
   return mailer;
+}
+
+/* Pesan error SMTP yang mudah dipahami untuk pemilik toko */
+function smtpErrorMessage(e) {
+  const code = e && (e.code || e.responseCode);
+  if (code === 'EAUTH' || e.responseCode === 535) return 'Login SMTP ditolak. Cek SMTP_USER dan SMTP_PASS (Gmail wajib pakai App Password).';
+  if (['ECONNECTION', 'ETIMEDOUT', 'ESOCKET', 'ECONNREFUSED', 'ENOTFOUND', 'EDNS'].includes(code)) return 'Tidak bisa terhubung ke server SMTP. Cek SMTP_HOST dan SMTP_PORT.';
+  const msg = String(e && e.message || '');
+  if (/5\.7\.1|553|sender|from/i.test(msg) && /sender|from|not (?:authorized|allowed)|rejected/i.test(msg)) return 'Email pengirim (SMTP_FROM) ditolak server. Untuk Gmail, SMTP_FROM harus sama dengan SMTP_USER.';
+  if (msg.includes('certificate')) return 'Sertifikat SMTP tidak valid. Cek SMTP_HOST.';
+  return 'Gagal mengirim email: ' + (e && e.message ? e.message.slice(0, 160) : 'error tidak diketahui');
 }
 const maskEmail = e => { const [l, d] = String(e).split('@'); return l.slice(0, 2) + '*'.repeat(Math.max(2, l.length - 2)) + '@' + d; };
 const otpHash = (id, code) => crypto.createHash('sha256').update(id + ':' + code).digest('hex');
@@ -580,8 +597,8 @@ async function startOtp(data, label, res, extra = {}) {
     await sendOtpMail(data.email, data.name, code, label);
   } catch (e) {
     pendingAuth.delete(pid);
-    console.error('[smtp] gagal kirim OTP:', e.message);
-    return res.status(502).json({ error: 'Gagal mengirim email kode OTP. Periksa pengaturan SMTP.' });
+    console.error('[smtp] gagal kirim OTP ke', data.email, '-', e.code || '', e.message);
+    return res.status(502).json({ error: smtpErrorMessage(e) });
   }
   res.json({ pendingId: pid, maskedEmail: maskEmail(data.email), expiresIn: OTP_TTL / 1000, ...extra });
 }
@@ -654,8 +671,8 @@ app.post('/api/auth/resend', rateLimit({ windowMs: 15 * 60e3, max: 10, name: 're
   try {
     await sendOtpMail(p.email, p.name, code, p.purpose === 'register' ? 'Pendaftaran' : 'Masuk');
   } catch (e) {
-    console.error('[smtp] gagal kirim ulang OTP:', e.message);
-    return res.status(502).json({ error: 'Gagal mengirim email kode OTP.' });
+    console.error('[smtp] gagal kirim ulang OTP ke', p.email, '-', e.code || '', e.message);
+    return res.status(502).json({ error: smtpErrorMessage(e) });
   }
   res.json({ ok: true, maskedEmail: maskEmail(p.email) });
 });
