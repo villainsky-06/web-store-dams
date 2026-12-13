@@ -549,7 +549,7 @@ function getMailer() {
 function smtpErrorMessage(e) {
   const code = e && (e.code || e.responseCode);
   if (code === 'EAUTH' || e.responseCode === 535) return 'Login SMTP ditolak. Cek SMTP_USER dan SMTP_PASS (Gmail wajib pakai App Password).';
-  if (['ECONNECTION', 'ETIMEDOUT', 'ESOCKET', 'ECONNREFUSED', 'ENOTFOUND', 'EDNS'].includes(code)) return 'Tidak bisa terhubung ke server SMTP. Cek SMTP_HOST dan SMTP_PORT.';
+  if (['ECONNECTION', 'ETIMEDOUT', 'ESOCKET', 'ECONNREFUSED', 'ENOTFOUND', 'EDNS'].includes(code)) return `Tidak bisa terhubung ke server SMTP (kode: ${code}). Cek SMTP_HOST dan SMTP_PORT.`;
   const msg = String(e && e.message || '');
   if (/5\.7\.1|553|sender|from/i.test(msg) && /sender|from|not (?:authorized|allowed)|rejected/i.test(msg)) return 'Email pengirim (SMTP_FROM) ditolak server. Untuk Gmail, SMTP_FROM harus sama dengan SMTP_USER.';
   if (msg.includes('certificate')) return 'Sertifikat SMTP tidak valid. Cek SMTP_HOST.';
