@@ -302,7 +302,11 @@ function publicUser(u) {
 /* ================= FILE PRODUK ================= */
 const FILES_DIR = path.join(path.dirname(DB_FILE), 'files');
 const ALLOWED_EXT = new Set(['apk', 'zip', 'rar', '7z', 'tar', 'gz', 'py', 'js', 'ts', 'jsx', 'tsx', 'json', 'html', 'css', 'php', 'java', 'kt', 'c', 'cpp', 'h', 'cs', 'go', 'rs', 'rb', 'sql', 'txt', 'md', 'pdf', 'xml', 'yml', 'yaml', 'csv', 'sh', 'lua', 'dart', 'swift']);
-const DL_DAYS = 7, DL_MAX = 5;
+/* Batas unduh diatur owner: global (db.settings.downloads) dan bisa ditimpa per produk (product.dlMax).
+   max 0 = tanpa batas. Pengaturan hanya berlaku untuk pembelian baru. */
+function dlDays() { const d = db.settings && db.settings.downloads; return Number.isInteger(d && d.days) ? d.days : 7; }
+function dlMaxGlobal() { const d = db.settings && db.settings.downloads; return Number.isInteger(d && d.max) ? d.max : 5; }
+function dlMaxFor(product) { return Number.isInteger(product && product.dlMax) ? product.dlMax : dlMaxGlobal(); }
 
 /* File disimpan dengan nama acak. File yang berbahaya (.exe, .bat, .msi, dll.) tidak diizinkan. */
 function saveProductFile(product, buf, originalName) {
@@ -325,7 +329,7 @@ function attachDownloads(trx, product) {
   if (!product || !(product.files || []).length) return;
   trx.downloads = product.files.map(f => ({
     token: crypto.randomBytes(24).toString('hex'), fileId: f.id, name: f.name, size: f.size, stored: f.stored,
-    expiresAt: Date.now() + DL_DAYS * 864e5, max: DL_MAX, count: 0
+    expiresAt: Date.now() + dlDays() * 864e5, max: dlMaxFor(product), count: 0
   }));
   sendFilesToTelegram(trx).catch(e => console.error('[bot] kirim file', e.message));
 }
@@ -497,6 +501,7 @@ app.get('/api/state', (req, res) => {
     config: {
       storeName: STORE_NAME,
       googleClientId: env.GOOGLE_CLIENT_ID || '',
+      downloads: { max: dlMaxGlobal(), days: dlDays() },
       telegramBot: botUsername || '',
       payments: paymentMethods(),
       meldapay: meldaEnabled(),
@@ -1075,7 +1080,7 @@ function publicTrx(t) {
   const { reservedLink, proof, panelPass, downloads, ...rest } = t;
   return {
     ...rest, hasProof: !!proof,
-    downloads: (downloads || []).map(d => ({ token: d.token, name: d.name, size: d.size, expiresAt: d.expiresAt, left: Math.max(0, d.max - d.count) }))
+    downloads: (downloads || []).map(d => ({ token: d.token, name: d.name, size: d.size, expiresAt: d.expiresAt, left: d.max > 0 ? Math.max(0, d.max - d.count) : null }))
   };
 }
 
@@ -1648,12 +1653,36 @@ app.get('/api/download/:token', auth, (req, res) => {
   if (!t || t.username !== req.user.username) return res.status(404).json({ error: 'File tidak ditemukan' });
   const d = t.downloads.find(x => x.token === req.params.token);
   if (Date.now() > d.expiresAt) return res.status(410).json({ error: 'Link unduh sudah kedaluwarsa' });
-  if (d.count >= d.max) return res.status(410).json({ error: 'Batas unduh sudah habis, hubungi owner' });
+  if (d.max > 0 && d.count >= d.max) return res.status(410).json({ error: 'Batas unduh sudah habis, hubungi owner' });
   const fp = path.join(FILES_DIR, d.stored);
   if (!fs.existsSync(fp)) return res.status(404).json({ error: 'File tidak tersedia, hubungi owner' });
   d.count++;
   saveDb();
   res.download(fp, d.name);
+});
+
+/* ---------- Admin: batas unduh (global dan per produk) ---------- */
+app.patch('/api/admin/settings/downloads', auth, adminOnly, (req, res) => {
+  const max = Number(req.body && req.body.max), days = Number(req.body && req.body.days);
+  if (!Number.isInteger(max) || max < 0 || max > 1000) return res.status(400).json({ error: 'Batas unduh harus 0 (tanpa batas) sampai 1000' });
+  if (!Number.isInteger(days) || days < 1 || days > 365) return res.status(400).json({ error: 'Masa berlaku harus 1 sampai 365 hari' });
+  db.settings = db.settings || {};
+  db.settings.downloads = { max, days };
+  saveDb();
+  res.json({ downloads: db.settings.downloads });
+});
+app.patch('/api/admin/products/:id/downloads', auth, adminOnly, (req, res) => {
+  const p = db.products.find(x => x.id === req.params.id);
+  if (!p) return res.status(404).json({ error: 'Produk tidak ditemukan' });
+  const raw = req.body && req.body.max;
+  if (raw === '' || raw === null || raw === undefined) p.dlMax = null; /* ikut pengaturan global */
+  else {
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < 0 || n > 1000) return res.status(400).json({ error: 'Batas unduh harus 0 (tanpa batas) sampai 1000' });
+    p.dlMax = n;
+  }
+  saveDb();
+  res.json({ product: p });
 });
 
 /* ---------- Admin: upload dan hapus file produk ---------- */
