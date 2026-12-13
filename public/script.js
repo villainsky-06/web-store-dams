@@ -1028,12 +1028,13 @@ ${hasVar(p) ? '' : `<form class="stockform" data-stock="${esc(p.id)}">${stockFie
         </div>
         <label class="field">Harga (Rp)<input name="price" type="number" min="0" required></label>
         <label class="field">Jenis produk<select name="type">
-          <option value="file">File / aplikasi (link otomatis)</option>
+          <option value="file">File / APK (dikirim otomatis setelah beli)</option>
           <option value="account">Akun premium (admin kirim manual)</option>
           <option value="panel">Panel Pterodactyl (dibuat otomatis, perlu pengaturan API)</option>
           <option value="sewa">Sewa (harga per hari atau per bulan)</option>
         </select></label>
-        <label class="field">Daftar link (untuk file/aplikasi, satu per baris)<textarea name="links" rows="3" placeholder="https://link-1.com"></textarea></label>
+        <label class="field">File produk dari perangkat (APK, zip, dll., bisa lebih dari satu)<input type="file" id="prodFiles" multiple accept=".apk,.zip,.rar,.7z,.tar,.gz,.pdf,.txt,.py,.js,.json,.html,.php,.java,.kt,.sql,.csv,.md"></label>
+        <label class="field">Daftar link (opsional, untuk file/aplikasi, satu per baris)<textarea name="links" rows="3" placeholder="https://link-1.com"></textarea></label>
         <label class="field">Produk populer<select name="popular"><option value="0">Tidak</option><option value="1">Ya, tampil di slider</option></select></label>
         <label class="field">Stok (jika produk punya varian, diatur per varian)<span class="stockrow">${stockFields({stock:1})}</span></label>
         <label class="field">Ikon cadangan (jika tanpa foto)<select name="icon">
@@ -1561,13 +1562,23 @@ document.addEventListener('submit', async e => {
       await reload(); return;
     }
     if(f.id === 'addForm'){
-      await api('/api/admin/products', {method:'POST', body:{
+      const created = await api('/api/admin/products', {method:'POST', body:{
         name: fd.name, cat: fd.cat, price: fd.price, ...stockBody(fd), popular: fd.popular === '1',
         icon: fd.icon, type: fd.type, links: fd.links || '', desc: fd.desc || '',
         img: window.__pendingImg || null
       }});
       window.__pendingImg = null;
-      toast('Produk ditambahkan');
+      /* Upload file dari perangkat untuk produk yang baru dibuat */
+      const picked = [...(document.getElementById('prodFiles')?.files || [])];
+      let failed = [];
+      for(const file of picked){
+        const fdu = new FormData();
+        fdu.append('file', file);
+        try{ await api('/api/admin/products/' + created.product.id + '/files', {method:'POST', body: fdu}); }
+        catch(e){ failed.push(file.name + ' (' + e.message + ')'); }
+      }
+      if(failed.length) toast('Sebagian file gagal diupload: ' + failed.join(', '));
+      else toast('Produk ditambahkan' + (picked.length ? ' + ' + picked.length + ' file' : ''));
       kelolaTab = 'list';
       return reload();
     }
