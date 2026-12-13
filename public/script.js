@@ -1358,7 +1358,8 @@ function fileManagerHTML(p){
   const files = p.files || [];
   return `<div class="filemgr">
     <div class="muted small">File produk: ${files.length ? files.length + ' file' : 'belum ada. Upload di sini, atau kirim file ke bot Telegram dengan caption #' + esc(p.id)}.</div>
-    ${files.map(f => `<div class="fileitem"><span>${esc(f.name)} <span class="muted small">(${(f.size / 1048576).toFixed(2)} MB)</span></span><button class="btn ghost small" data-act="file-del" data-p="${esc(p.id)}" data-f="${esc(f.id)}">Hapus</button></div>`).join('')}
+    ${files.map(f => `<div class="fileitem"><span>${esc(f.name)} <span class="muted small">(${(f.size / 1048576).toFixed(2)} MB)</span></span><span style="display:flex;gap:6px"><button class="btn ghost small" data-act="file-ren" data-f="${esc(f.id)}">Ubah nama</button><button class="btn ghost small" data-act="file-del" data-p="${esc(p.id)}" data-f="${esc(f.id)}">Hapus</button></span></div>
+      <form class="fileren" data-rename="${esc(p.id)}" data-f="${esc(f.id)}" hidden style="display:flex;gap:8px;align-items:flex-end;margin:6px 0 10px;flex-wrap:wrap"><label class="field" style="flex:1;min-width:160px">Nama file (ekstensi ${esc(f.name.includes('.') ? f.name.slice(f.name.lastIndexOf('.')) : '')} tetap)<input name="name" value="${esc(f.name.replace(/\.[^.]*$/, ''))}" maxlength="100" required></label><button class="btn small" type="submit">Simpan</button><button class="btn ghost small" type="button" data-act="file-ren-cancel">Batal</button></form>`).join('')}
     <label class="btn ghost small upl">${ic('image')} Upload file<input type="file" data-upfile="${esc(p.id)}" hidden></label>
     <div class="upprog" data-prog="${esc(p.id)}" hidden><div class="upbar"><i></i></div><span class="muted small"></span></div>
     <form class="dlprodform" data-dlprod="${esc(p.id)}" style="display:flex;gap:8px;align-items:flex-end;margin-top:8px;flex-wrap:wrap">
@@ -1465,6 +1466,11 @@ document.addEventListener('click', async e => {
       }
       if(a === 'authmode'){ authMode = actEl.dataset.m; authErr = ''; authStep = 'form'; return render(); }
       if(a === 'bal-toggle'){ balHidden = !balHidden; localStorage.setItem('dams_bal_hidden', balHidden ? '1' : '0'); return renderHeader(); }
+      if(a === 'file-ren' || a === 'file-ren-cancel'){
+        const form = document.querySelector('form.fileren[data-f="' + actEl.dataset.f + '"]');
+        if(form){ form.hidden = a === 'file-ren-cancel' ? true : !form.hidden; if(!form.hidden) form.querySelector('input').focus(); }
+        return;
+      }
       if(a === 'otp-resend') return resendOtp();
       if(a === 'otp-back') return backFromOtp();
       if(a === 'preset'){ const i = $('#topupAmt'); if(i) i.value = actEl.dataset.v; return; }
@@ -1745,6 +1751,11 @@ document.addEventListener('submit', async e => {
     if(f.classList.contains('linkform')){
       await api('/api/admin/products/' + f.dataset.link, {method:'PATCH', body:{links: fd.links || ''}});
       toast('Daftar link disimpan');
+      return reload();
+    }
+    if(f.classList.contains('fileren')){
+      await api('/api/admin/products/' + f.dataset.rename + '/files/' + f.dataset.f, {method:'PATCH', body:{name: fd.name}});
+      toast('Nama file diubah');
       return reload();
     }
     if(f.id === 'dlSettingsForm'){
