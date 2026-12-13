@@ -1439,23 +1439,22 @@ document.addEventListener('click', async e => {
       if(a === 'google') return openGooglePicker();
       if(a === 'logout') return logout();
       if(a === 'cat'){
-        /* render() membangun ulang chip, jadi posisi geser harus disimpan lalu dipulihkan agar tetap di kategori yang diklik */
-        const oldChips = document.querySelector('.chips');
-        const keepLeft = oldChips ? oldChips.scrollLeft : 0;
-        const keepY = window.scrollY;
+        /* Hanya chip dan daftar produk yang diperbarui. Carousel "Produk Populer" tidak dibangun ulang, jadi tetap bergerak. */
         category = actEl.dataset.c;
-        render();
-        const newChips = document.querySelector('.chips');
-        if(newChips){
-          newChips.scrollLeft = keepLeft;
-          const on = newChips.querySelector('.chip.on');
+        const chips = document.querySelector('.chips');
+        if(chips){
+          const keepLeft = chips.scrollLeft;
+          chips.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.c === category));
+          chips.scrollLeft = keepLeft;
+          const on = chips.querySelector('.chip.on');
           if(on){
-            const l = on.offsetLeft - newChips.offsetLeft;
-            if(l < newChips.scrollLeft) newChips.scrollLeft = l - 8;
-            else if(l + on.offsetWidth > newChips.scrollLeft + newChips.clientWidth) newChips.scrollLeft = l + on.offsetWidth - newChips.clientWidth + 8;
+            const l = on.offsetLeft - chips.offsetLeft;
+            if(l < chips.scrollLeft) chips.scrollLeft = l - 8;
+            else if(l + on.offsetWidth > chips.scrollLeft + chips.clientWidth) chips.scrollLeft = l + on.offsetWidth - chips.clientWidth + 8;
           }
         }
-        window.scrollTo(0, keepY);
+        const grid = document.getElementById('grid');
+        if(grid){ grid.innerHTML = gridHTML(); requestAnimationFrame(() => fitNames(grid)); }
         return;
       }
       if(a === 'authmode'){ authMode = actEl.dataset.m; authErr = ''; authStep = 'form'; return render(); }
