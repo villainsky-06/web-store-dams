@@ -59,6 +59,7 @@ function kelolaTabs(){
 function savePanelDraft(){ const u = document.getElementById('panelUser'), pw = document.getElementById('panelPass'); if(u && pw) panelDraft = {u:u.value, p:pw.value}; }
 const openVar = new Set();
 let route = 'home', param = null, query = '', category = 'Semua';
+let balHidden = localStorage.getItem('dams_bal_hidden') === '1';
 let pending = null, authMode = 'login', authErr = '';
 
 /* ============ HELPERS ============ */
@@ -313,6 +314,7 @@ async function go(r, p = null, opts = {}){
   } else {
     route = r; param = p;
   }
+  moveDock(dockEl(dockKey(route)));  /* lingkaran langsung bergerak ke menu yang ditekan */
   try{
     if((route === 'kelola' || route === 'dashboard') && isAdmin()) await loadAdmin();
   }catch(e){ toast(e.message); }
@@ -330,11 +332,6 @@ function render(opts = {}){
   document.documentElement.dataset.theme = theme();
   document.body.classList.toggle('is-admin', isAdmin());
   /* Kolom pencarian hanya di Home dan Produk */
-  document.body.classList.toggle('no-search', !['home','produk'].includes(route));
-  $('#themeBtn').innerHTML = ic(theme() === 'dark' ? 'sun' : 'moon');
-  const bal = $('#balancePill');
-  bal.style.display = S.me ? '' : 'none';
-  bal.innerHTML = S.me ? `<span class="pl">Saldo </span>${rp(S.me.balance)}` : '';
   renderNav();
   const views = {home:viewHome, produk:viewProduk, detail:viewDetail, login:viewLogin, riwayat:viewRiwayat,
     profile:viewProfile, edit:viewEdit, topup:viewTopup, pay:viewPay, dashboard:viewDashboard, kelola:viewKelola};
@@ -349,17 +346,57 @@ function render(opts = {}){
 }
 function theme(){ return localStorage.getItem('dams_theme') || 'dark'; }
 
-function renderNav(){
-  $('#avatar').innerHTML = S.me ? avatarHTML(S.me) : ic('user');
-  const items = [['home','home','Home'],['produk','store','Produk']];
-  if(isAdmin()) items.push(['dashboard','dashboard','Dashboard']);
-  items.push(['riwayat','receipt','Riwayat'],['topup','wallet','Topup'],['profile','user','Profil']);
-  if(isAdmin()) items.push(['kelola','sliders','Kelola']);
-  const active = k => (route === k || (k === 'produk' && route === 'detail') || (k === 'profile' && route === 'edit') || (k === 'topup' && route === 'pay')) ? 'on' : '';
-  $('#bottomnav').innerHTML = items.map(([k,i,l]) => `<button class="nav-item ${active(k)}" data-go="${k}">${ic(i)}<span>${l}</span></button>`).join('');
-  $('#sidebar').innerHTML = `<div class="side-brand">DAMS<span>STORE</span></div>` +
-    items.map(([k,i,l]) => `<button class="nav-item ${active(k)}" data-go="${k}">${ic(i)}<span>${l}</span></button>`).join('');
+function renderHeader(){
+  const logged = !!S.me;
+  const av = $('#avatar');
+  av.innerHTML = logged ? avatarHTML(S.me) : ic('user');
+  av.title = logged ? 'Profil' : 'Masuk';
+  const bal = $('#balancePill');
+  bal.style.display = logged ? '' : 'none';
+  bal.innerHTML = logged ? `<span class="pl">Saldo </span><span class="bal-val" data-go="topup">${balHidden ? '••••••' : rp(S.me.balance)}</span><button class="bal-eye" data-act="bal-toggle" aria-label="${balHidden ? 'Tampilkan saldo' : 'Sembunyikan saldo'}">${ic(balHidden ? 'eye' : 'eyeOff')}</button>` : '';
+  $('#logoutBtn').style.display = logged ? '' : 'none';
+  $('#logoutBtn').innerHTML = ic('logout');
+  $('#themeBtn').innerHTML = ic(theme() === 'dark' ? 'sun' : 'moon');
 }
+
+/* Dock: semua item sama besar. Lingkaran penanda bergeser halus ke item yang aktif. */
+function dockKey(r){ return ({detail:'produk', edit:'profile', pay:'topup'})[r] || r; }
+function dockEl(key){ return key ? document.querySelector(`#dockItems [data-go="${key}"]`) : null; }
+let dockReady = false;
+function moveDock(el){
+  const ind = $('#dockInd'), items = $('#dockItems');
+  if(!ind || !items) return;
+  if(!el){ ind.style.opacity = '0'; return; }
+  /* Posisi dihitung dari offset layout (bukan getBoundingClientRect), jadi tidak ikut terpengaruh animasi naik icon */
+  const d = ind.offsetWidth || 66;
+  const x = items.offsetLeft + el.offsetLeft + el.offsetWidth / 2 - d / 2;
+  const y = items.offsetTop + el.offsetTop + el.offsetHeight / 2 - d / 2 - 14;  /* lingkaran naik dan sebagian keluar dari atas dock */
+  if(!dockReady){
+    /* Posisi awal langsung tanpa animasi, supaya tidak terbang dari kiri saat halaman pertama dibuka */
+    ind.style.transition = 'none';
+    ind.style.transform = `translate(${x}px,${y}px)`;
+    void ind.offsetWidth;
+    ind.style.transition = '';
+    dockReady = true;
+  } else {
+    ind.style.transform = `translate(${x}px,${y}px)`;
+  }
+  ind.style.opacity = '1';
+}
+function renderNav(){
+  renderHeader();
+  const slot = (k, i, l) => `<button class="nav-item ${dockKey(route) === k ? 'on' : ''}" data-go="${k}">${ic(i)}<span>${l}</span></button>`;
+  const admin = isAdmin();
+  $('#bottomnav').classList.toggle('admin-dock', admin);
+  $('#dockItems').innerHTML = admin
+    ? slot('home', 'home', 'Home') + slot('produk', 'store', 'Produk') + slot('riwayat', 'receipt', 'Riwayat') +
+      slot('dashboard', 'dashboard', 'Dashboard') + slot('topup', 'wallet', 'Topup') +
+      slot('profile', 'user', 'Profil') + slot('kelola', 'sliders', 'Kelola')
+    : slot('home', 'home', 'Home') + slot('produk', 'store', 'Produk') + slot('topup', 'wallet', 'Topup') +
+      slot('riwayat', 'receipt', 'Riwayat') + slot('profile', 'user', S.me ? 'Profil' : 'Masuk');
+  moveDock(dockEl(dockKey(route)));
+}
+window.addEventListener('resize', () => moveDock(dockEl(dockKey(route))));
 
 function chipsHTML(){
   return `<div class="chips" data-anim>${categories().map(c => `<button class="chip ${category === c ? 'on' : ''}" data-act="cat" data-c="${esc(c)}">${esc(c)}</button>`).join('')}</div>`;
@@ -420,6 +457,12 @@ function popularHTML(){
       <div class="marquee"><div class="track" style="--dur:${dur}s"><div class="half">${cards}</div><div class="half" aria-hidden="true">${cards}</div></div></div>
     </section>`;
 }
+function searchHTML(){
+  return `<div class="search" data-anim>
+    <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="search" type="search" placeholder="Cari produk yang ingin dibeli..." autocomplete="off" value="${esc(query)}">
+  </div>`;
+}
 function productSection(){
   return `${chipsHTML()}<div id="grid">${gridHTML()}</div>`;
 }
@@ -453,12 +496,13 @@ function viewHome(){
       <p>Temukan produk digital pilihanmu: bot, script, top up, akun premium, dan lainnya.</p>
       <button class="btn" data-go="produk">${ic('cart')} Belanja Sekarang</button>
     </section>
+    ${searchHTML()}
     ${popularHTML()}
     <h2 class="title" data-anim style="margin-top:22px">Katalog Produk</h2>
     ${productSection()}`;
 }
 function viewProduk(){
-  return `${popularHTML()}<h2 class="title" data-anim style="margin-top:22px">Semua Produk</h2>${productSection()}`;
+  return `${searchHTML()}${popularHTML()}<h2 class="title" data-anim style="margin-top:22px">Semua Produk</h2>${productSection()}`;
 }
 function viewDetail(){
   const p = S.products.find(x => x.id === param);
@@ -502,35 +546,46 @@ function viewDetail(){
 }
 
 function viewLogin(){
+  if(authStep === 'otp' && authPend){
+    const isReg = authPend.purpose === 'register';
+    return `
+    <section class="auth glass" data-anim>
+      <div class="brandmini">DAMS<span>STORE</span></div>
+      <h2 class="sub" style="text-align:center">Masukkan kode OTP</h2>
+      <p class="muted" style="text-align:center;font-size:14px;margin-top:6px">Kode 6 digit sudah dikirim ke <b>${esc(authPend.maskedEmail)}</b></p>
+      <form id="otpForm" class="form">
+        <label class="field">Kode OTP<input class="otp-input" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required placeholder="------"></label>
+        ${authErr ? `<div class="err">${esc(authErr)}</div>` : ''}
+        <button class="btn full" type="submit">${ic('lock')} ${isReg ? 'Verifikasi & Daftar' : 'Verifikasi & Masuk'}</button>
+      </form>
+      <div class="otp-row">
+        <button class="back" type="button" data-act="otp-back">${ic('back')} Ubah data</button>
+        <button class="back" type="button" id="resendBtn" data-act="otp-resend" ${otpCooldown > 0 ? 'disabled' : ''}>${otpCooldown > 0 ? `Kirim ulang (${otpCooldown}s)` : 'Kirim ulang kode'}</button>
+      </div>
+    </section>`;
+  }
   const isReg = authMode === 'register';
   const hasGoogle = !!S.config.googleClientId;
-  const fb = !!S.config.firebase;
   return `
     <section class="auth glass" data-anim>
       <div class="brandmini">DAMS<span>STORE</span></div>
       <p class="muted" style="text-align:center;margin-top:10px;font-size:14px">${pending ? 'Silakan masuk untuk melanjutkan.' : 'Masuk untuk mengakses akunmu.'}</p>
       ${hasGoogle ? `<button class="btn google full" data-act="google" style="margin-top:18px">${GOOGLE_G} Lanjutkan dengan Google</button><div class="divider">atau</div>` : ''}
-      ${fb ? `
-      <button class="btn google full" data-act="fb-google" style="margin-top:${hasGoogle ? 10 : 18}px">${GOOGLE_G} ${isReg ? 'Daftar' : 'Masuk'} dengan Google</button>
-      <div class="divider">atau dengan email</div>
-      <form id="fbForm" class="form">
-        ${isReg ? `<label class="field">Nama lengkap<input name="name" required></label>` : ''}
-        <label class="field">Email<input name="email" type="email" required autocomplete="email"></label>
-        <label class="field">Password<input name="password" type="password" required minlength="${isReg ? 8 : 1}" autocomplete="${isReg ? 'new-password' : 'current-password'}"></label>
-        <button class="btn full" type="submit">${ic('lock')} ${isReg ? 'Daftar dengan Email' : 'Masuk dengan Email'}</button>
-      </form>
-      <div class="divider">atau pakai username</div>` : ''}
       <div class="tabs">
         <button class="${!isReg ? 'on' : ''}" data-act="authmode" data-m="login">Masuk</button>
         <button class="${isReg ? 'on' : ''}" data-act="authmode" data-m="register">Daftar</button>
       </div>
       <form id="authForm" class="form">
-        ${isReg ? `<label class="field">Nama lengkap<input name="name" required></label>` : ''}
-        <label class="field">Username<input name="username" required autocomplete="username"></label>
+        ${isReg ? `
+          <label class="field">Nama lengkap<input name="name" required maxlength="40" autocomplete="name"></label>
+          <label class="field">Username<input name="username" required minlength="3" maxlength="20" pattern="[a-z0-9_.]{3,20}" autocomplete="username"></label>
+          <label class="field">Email<input name="email" type="email" required autocomplete="email"></label>` : `
+          <label class="field">Email atau username<input name="identifier" required autocomplete="username"></label>`}
         <label class="field">Password<input name="password" type="password" required minlength="${isReg ? 8 : 1}" autocomplete="${isReg ? 'new-password' : 'current-password'}"></label>
         ${authErr ? `<div class="err">${esc(authErr)}</div>` : ''}
-        <button class="btn full" type="submit">${ic('lock')} ${isReg ? 'Daftar & Masuk' : 'Masuk'}</button>
+        <button class="btn full" type="submit">${ic('lock')} ${isReg ? 'Kirim Kode OTP' : 'Masuk'}</button>
       </form>
+      ${isReg ? '<p class="hint">Kode verifikasi dikirim lewat email untuk pendaftaran akun baru.</p>' : ''}
     </section>`;
 }
 
@@ -999,17 +1054,66 @@ async function afterLogin(){
   if(next) go(next.r, next.p); else go('home');
 }
 
+/* ============ LOGIN & DAFTAR DENGAN OTP (SMTP) ============ */
+let authStep = 'form', authPend = null, otpCooldown = 0, otpTimerId = null;
+function startCooldown(sec){
+  otpCooldown = sec;
+  clearInterval(otpTimerId);
+  otpTimerId = setInterval(() => {
+    otpCooldown = Math.max(0, otpCooldown - 1);
+    const b = $('#resendBtn');
+    if(b){ b.disabled = otpCooldown > 0; b.textContent = otpCooldown > 0 ? `Kirim ulang (${otpCooldown}s)` : 'Kirim ulang kode'; }
+    if(otpCooldown === 0) clearInterval(otpTimerId);
+  }, 1000);
+}
+function startOtpStep(data, purpose){
+  authPend = {pendingId: data.pendingId, maskedEmail: data.maskedEmail, purpose};
+  authStep = 'otp'; authErr = '';
+  startCooldown(30);
+  toast('Kode OTP sudah dikirim ke email kamu');
+  render();
+}
 async function handleAuth(fd){
   try{
-    const path = authMode === 'register' ? '/api/auth/register' : '/api/auth/login';
-    const data = await api(path, {method:'POST', body: fd});
+    if(authMode === 'register'){
+      const data = await api('/api/auth/register', {method:'POST', body:{name: fd.name, username: fd.username, email: fd.email, password: fd.password}});
+      return startOtpStep(data, 'register');
+    }
+    const data = await api('/api/auth/login', {method:'POST', body:{identifier: fd.identifier, password: fd.password}});
     setToken(data.token);
-    authErr = '';
     await afterLogin();
   }catch(e){
     authErr = e.message;
     render();
   }
+}
+async function verifyOtp(fd){
+  try{
+    const data = await api('/api/auth/verify', {method:'POST', body:{pendingId: authPend.pendingId, code: String(fd.code || '').replace(/\D/g, '')}});
+    setToken(data.token);
+    authStep = 'form'; authPend = null; authErr = '';
+    clearInterval(otpTimerId);
+    await afterLogin();
+  }catch(e){
+    authErr = e.message;
+    render();
+  }
+}
+async function resendOtp(){
+  if(!authPend || otpCooldown > 0) return;
+  try{
+    await api('/api/auth/resend', {method:'POST', body:{pendingId: authPend.pendingId}});
+    toast('Kode baru sudah dikirim');
+    startCooldown(30);
+  }catch(e){
+    toast(e.message);
+    if(/berakhir|Ulangi/.test(e.message)) backFromOtp();
+  }
+}
+function backFromOtp(){
+  authStep = 'form'; authPend = null; authErr = '';
+  clearInterval(otpTimerId);
+  render();
 }
 
 async function logout(){
@@ -1101,79 +1205,6 @@ function initGoogle(){
   document.head.appendChild(s);
 }
 
-/* ============ FIREBASE (daftar & masuk dengan Google atau email) ============ */
-let fbPromise = null;
-function loadFirebase(){
-  if(fbPromise) return fbPromise;
-  const cfg = S.config.firebase;
-  if(!cfg) return Promise.reject(new Error('Login Firebase belum aktif'));
-  const load = src => new Promise((res, rej) => {
-    const sc = document.createElement('script');
-    sc.src = src; sc.onload = res; sc.onerror = () => rej(new Error('Gagal memuat Firebase'));
-    document.head.appendChild(sc);
-  });
-  fbPromise = load('https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js')
-    .then(() => load('https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js'))
-    .then(() => { if(!firebase.apps.length) firebase.initializeApp(cfg); return firebase.auth(); });
-  return fbPromise;
-}
-function fbErrText(e){
-  const map = {
-    'auth/email-already-in-use': 'Email sudah terdaftar. Silakan masuk.',
-    'auth/invalid-email': 'Format email tidak valid',
-    'auth/weak-password': 'Password minimal 8 karakter',
-    'auth/invalid-credential': 'Email atau password salah',
-    'auth/wrong-password': 'Email atau password salah',
-    'auth/user-not-found': 'Email atau password salah',
-    'auth/too-many-requests': 'Terlalu banyak percobaan. Coba lagi nanti.',
-    'auth/network-request-failed': 'Koneksi bermasalah. Coba lagi.'
-  };
-  return map[e && e.code] || (e && e.message) || 'Terjadi kesalahan';
-}
-/* Token dari Firebase ditukar ke sesi aplikasi, lalu sesi Firebase dihapus di browser */
-async function fbExchange(auth, user){
-  const idToken = await user.getIdToken(true);
-  const data = await api('/api/auth/firebase', {method:'POST', body:{idToken}});
-  await auth.signOut();
-  setToken(data.token);
-  await afterLogin();
-}
-async function fbGoogle(){
-  try{
-    const auth = await loadFirebase();
-    const cred = await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
-    await fbExchange(auth, cred.user);
-  }catch(e){
-    if(!e || e.code !== 'auth/popup-closed-by-user') toast(fbErrText(e));
-  }
-}
-async function fbEmailSubmit(fd){
-  const email = String(fd.get('email') || '').trim();
-  const password = String(fd.get('password') || '');
-  try{
-    const auth = await loadFirebase();
-    if(authMode === 'register'){
-      const cred = await auth.createUserWithEmailAndPassword(email, password);
-      const name = String(fd.get('name') || '').trim();
-      if(name) await cred.user.updateProfile({displayName: name});
-      await cred.user.sendEmailVerification();
-      await auth.signOut();
-      authMode = 'login';
-      toast('Email verifikasi sudah dikirim. Klik linknya, lalu masuk.');
-      return render();
-    }
-    const cred = await auth.signInWithEmailAndPassword(email, password);
-    if(!cred.user.emailVerified){
-      await cred.user.sendEmailVerification();
-      await auth.signOut();
-      return toast('Email belum diverifikasi. Link verifikasi sudah kami kirim ulang.');
-    }
-    await fbExchange(auth, cred.user);
-  }catch(e){
-    toast(fbErrText(e));
-  }
-}
-
 /* ============ TELEGRAM & FILE PESANAN ============ */
 function telegramCardHTML(){
   if(!S.config.telegramBot || !S.me) return '';
@@ -1193,11 +1224,6 @@ function fileManagerHTML(p){
 }
 
 /* ============ EVENTS ============ */
-document.addEventListener('submit', e => {
-  if(e.target.id !== 'fbForm') return;
-  e.preventDefault();
-  fbEmailSubmit(new FormData(e.target));
-});
 document.addEventListener('change', async e => {
   const inp = e.target;
   if(inp instanceof HTMLInputElement && inp.dataset.restore && inp.files[0]){
@@ -1290,7 +1316,10 @@ document.addEventListener('click', async e => {
         window.scrollTo(0, keepY);
         return;
       }
-      if(a === 'authmode'){ authMode = actEl.dataset.m; authErr = ''; return render(); }
+      if(a === 'authmode'){ authMode = actEl.dataset.m; authErr = ''; authStep = 'form'; return render(); }
+      if(a === 'bal-toggle'){ balHidden = !balHidden; localStorage.setItem('dams_bal_hidden', balHidden ? '1' : '0'); return renderHeader(); }
+      if(a === 'otp-resend') return resendOtp();
+      if(a === 'otp-back') return backFromOtp();
       if(a === 'preset'){ const i = $('#topupAmt'); if(i) i.value = actEl.dataset.v; return; }
       if(a === 'theme'){
         const next = theme() === 'dark' ? 'light' : 'dark';
@@ -1324,7 +1353,6 @@ document.addEventListener('click', async e => {
         toast(isOrd ? 'Pesanan dibatalkan' : 'Top up dibatalkan');
         return go(isOrd ? 'riwayat' : 'topup');
       }
-      if(a === 'fb-google') return fbGoogle();
       if(a === 'tg-link' || a === 'tg-unlink' || a === 'dl' || a === 'file-del'){
         try{
           if(a === 'tg-link'){
@@ -1495,6 +1523,7 @@ document.addEventListener('submit', async e => {
   const fd = Object.fromEntries(new FormData(f));
   try{
     if(f.id === 'authForm') return handleAuth(fd);
+    if(f.id === 'otpForm') return verifyOtp(fd);
     if(f.id === 'topupForm'){
       const amount = parseInt(fd.amount, 10);
       return startTopup(amount, payChoice);
@@ -1578,7 +1607,8 @@ document.addEventListener('submit', async e => {
   }catch(err){ toast(err.message); }
 });
 
-$('#search').addEventListener('input', e => {
+document.addEventListener('input', e => {
+  if(e.target.id !== 'search') return;
   query = e.target.value;
   if(route === 'home' || route === 'produk'){
     const g = $('#grid');

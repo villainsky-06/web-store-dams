@@ -11,7 +11,7 @@
 <script src="https://cdn.jsdelivr.net/npm/lenis@1.1.18/dist/lenis.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/motion@11.15.0/dist/motion.js"></script>
 <script src="/theme-init.js"></script>
-<link rel="stylesheet" href="/style.css?v=20261212">
+<link rel="stylesheet" href="/style.css?v=20261214">
 </head>
 <body>
 <div class="blob b1"></div>
@@ -31,22 +31,18 @@
 
 <header class="topbar glass">
   <div class="brand" data-go="home">DAMS<span>STORE</span></div>
-  <div class="search">
-    <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-    <input id="search" type="search" placeholder="Cari produk yang ingin dibeli..." autocomplete="off">
-  </div>
   <div class="top-actions">
     <span class="pill" id="balancePill" style="display:none"></span>
     <button class="icon-btn" data-act="theme" id="themeBtn" title="Ganti tema"></button>
+    <button class="icon-btn" data-act="logout" id="logoutBtn" title="Keluar" style="display:none"></button>
     <button class="avatar" id="avatar" data-go="profile" title="Profil"></button>
   </div>
 </header>
 
-<aside class="sidebar glass" id="sidebar"></aside>
 <main class="app" id="app"></main>
-<nav class="bottomnav glass" id="bottomnav"></nav>
+<nav class="bottomnav glass" id="bottomnav" aria-label="Navigasi utama"><span class="dock-ind" id="dockInd"></span><div class="dock-items" id="dockItems"></div></nav>
 <div class="toast" id="toast"></div>
 
-<script src="/script.js?v=20261212"></script>
+<script src="/script.js?v=20261214"></script>
 </body>
 </html>
