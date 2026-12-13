@@ -1073,18 +1073,35 @@ function startOtpStep(data, purpose){
   toast('Kode OTP sudah dikirim ke email kamu');
   render();
 }
+/* Tampilkan error di form tanpa me-render ulang (isian tidak hilang) */
+function setAuthBusy(busy, text){
+  const btn = document.querySelector('#authForm button[type=submit], #otpForm button[type=submit]');
+  if(!btn) return;
+  if(busy){ btn.dataset.label = btn.innerHTML; btn.disabled = true; btn.textContent = text || 'Mengirim...'; }
+  else { btn.disabled = false; if(btn.dataset.label) btn.innerHTML = btn.dataset.label; }
+}
+function showAuthErr(msg){
+  authErr = msg;
+  const form = document.querySelector('#authForm, #otpForm');
+  if(!form){ render(); return; }
+  let err = form.querySelector('.err');
+  if(!err){ err = document.createElement('div'); err.className = 'err'; form.insertBefore(err, form.querySelector('button[type=submit]')); }
+  err.textContent = msg;
+  setAuthBusy(false);
+}
 async function handleAuth(fd){
+  setAuthBusy(true, authMode === 'register' ? 'Mengirim kode OTP...' : 'Memproses...');
   try{
     if(authMode === 'register'){
       const data = await api('/api/auth/register', {method:'POST', body:{name: fd.name, username: fd.username, email: fd.email, password: fd.password}});
+      setAuthBusy(false);
       return startOtpStep(data, 'register');
     }
     const data = await api('/api/auth/login', {method:'POST', body:{identifier: fd.identifier, password: fd.password}});
     setToken(data.token);
     await afterLogin();
   }catch(e){
-    authErr = e.message;
-    render();
+    showAuthErr(e.message);
   }
 }
 async function verifyOtp(fd){

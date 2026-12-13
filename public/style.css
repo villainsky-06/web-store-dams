@@ -407,3 +407,12 @@ img.proof.zoom{max-height:80vh;cursor:zoom-out}
 .bottomnav .nav-item{transition:color .3s,transform .5s cubic-bezier(.22,1,.36,1)}
 .bottomnav .nav-item.on{color:#001018;text-shadow:none;background:none;transform:translateY(-12px)}
 .bottomnav .nav-item.on .ic{transform:none}
+
+/* Hilangkan kotak biru saat dock ditekan (tap highlight & outline fokus) */
+.bottomnav button,
+.bottomnav .nav-item,
+.bottomnav .nav-item:hover,
+.bottomnav .nav-item:active,
+.bottomnav .nav-item:focus{-webkit-tap-highlight-color:transparent;background:none;box-shadow:none}
+.bottomnav .nav-item:focus:not(:focus-visible){outline:none}
+.bottomnav .nav-item:focus-visible{outline:2px solid var(--neon);outline-offset:-4px;border-radius:50%}
