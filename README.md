@@ -17,6 +17,16 @@ Data lama (`data/db.json` dari versi sebelumnya) otomatis dimigrasi saat server 
 Simpan foto banner (ukuran disarankan 1600x500, JPG/PNG) dengan nama `banner.jpg` di folder `public/`.
 Jika file tidak ada, banner otomatis tampil sebagai gradasi biru.
 
+## 2b. Login & daftar dengan OTP (SMTP)
+Daftar dan masuk sama-sama memakai kode OTP 6 digit yang dikirim ke email.
+1. Isi `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` (dan `SMTP_FROM`) di `.env`.
+2. Masuk bisa memakai email atau username, lalu password, lalu kode OTP dari email.
+3. Kode berlaku 5 menit, maksimal 5 kali salah, dan hanya bisa dipakai sekali. Kirim ulang tersedia setiap 30 detik.
+4. Jika SMTP belum diisi, kode tidak terkirim ke email dan hanya dicetak di log server (untuk tes lokal).
+5. Akun admin lama tanpa email: isi `ADMIN_EMAIL` di `.env`, lalu restart server.
+
+Login Firebase sudah dihapus. Login Google (`GOOGLE_CLIENT_ID`) tetap tersedia.
+
 ## 3. Meldapay
 - Isi `MELDAPAY_API_KEY` dan `MELDAPAY_WEBHOOK_SECRET` di `.env`.
 - Daftarkan URL webhook di dashboard Meldapay: `PUBLIC_URL/api/webhook/meldapay`.

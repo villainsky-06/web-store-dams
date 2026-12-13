@@ -52,6 +52,8 @@ function migrateDb() {
   for (const u of Object.values(db.users)) {
     if (u.provider === 'google' && !u.googleEmail) u.googleEmail = u.email;
   }
+  /* Admin lama tanpa email: isi dari ADMIN_EMAIL agar bisa masuk lewat OTP */
+  if (env.ADMIN_EMAIL) for (const u of Object.values(db.users)) if (u.role === 'admin' && !u.email) u.email = env.ADMIN_EMAIL.trim().toLowerCase();
   /* Migrasi sesi lama: kunci sesi diganti hash-nya, token yang sudah ada tetap berlaku */
   if (!db.sessionsHashed) {
     const old = db.sessions || {};
@@ -87,7 +89,16 @@ function checkPw(pw, stored) {
 (function seedAdmin() {
   const username = (env.ADMIN_USERNAME || 'admin').toLowerCase();
   const pw = env.ADMIN_PASSWORD || 'ganti-password-ini';
-  let admin = Object.values(db.users).find(u => u.seedAdmin) || db.users[username];
+  let admin = db.users[username] || Object.values(db.users).find(u => u.seedAdmin);
+  /* Username admin dari .env diterapkan ke akun admin lama (mis. 'dams') agar bisa login dengan nilai .env */
+  if (admin && admin.username !== username && !db.users[username]) {
+    const old = admin.username;
+    delete db.users[old];
+    admin.username = username;
+    db.users[username] = admin;
+    for (const [h, u] of Object.entries(db.sessions)) if (u === old) db.sessions[h] = username;
+    for (const list of [db.transactions, db.topups]) for (const t of list) if (t.username === old) t.username = username;
+  }
   if (!admin) {
     admin = db.users[username] = { username, name: 'Admin ' + STORE_NAME, role: 'admin', provider: 'local', balance: 0 };
   }
@@ -424,28 +435,6 @@ function userNotif(u, via) {
   return `<b>USER BARU DAFTAR</b>\nNama: ${esc(u.name)}\nUsername: ${esc(u.username)}\nEmail: ${esc(u.email || '-')}\nVia: ${esc(via)}`;
 }
 
-/* ================= FIREBASE ================= */
-let fbAdmin = null;
-function firebaseEnabled() { return !!(env.FIREBASE_SERVICE_ACCOUNT_B64 && env.FIREBASE_PROJECT_ID); }
-function fbInit() {
-  if (fbAdmin) return fbAdmin;
-  const admin = require('firebase-admin');
-  const creds = JSON.parse(Buffer.from(env.FIREBASE_SERVICE_ACCOUNT_B64, 'base64').toString('utf8'));
-  admin.initializeApp({ credential: admin.credential.cert(creds), projectId: env.FIREBASE_PROJECT_ID });
-  fbAdmin = admin;
-  return admin;
-}
-/* Konfigurasi web Firebase bersifat publik (memang dikirim ke browser), kredensial admin tidak pernah dikirim */
-function firebaseWebConfig() {
-  if (!env.FIREBASE_API_KEY || !env.FIREBASE_PROJECT_ID) return null;
-  return {
-    apiKey: env.FIREBASE_API_KEY,
-    authDomain: env.FIREBASE_AUTH_DOMAIN || `${env.FIREBASE_PROJECT_ID}.firebaseapp.com`,
-    projectId: env.FIREBASE_PROJECT_ID,
-    appId: env.FIREBASE_APP_ID || ''
-  };
-}
-
 /* ================= APP ================= */
 const app = express();
 app.set('trust proxy', 1);
@@ -453,13 +442,13 @@ app.disable('x-powered-by');
 const isHttps = (env.PUBLIC_URL || '').startsWith('https://');
 const CSP = [
   "default-src 'self'",
-  "script-src 'self' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://accounts.google.com https://www.gstatic.com",
+  "script-src 'self' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://accounts.google.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com data:",
   "img-src 'self' data: blob: https:",
   "media-src 'self' blob:",
-  "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://oauth2.googleapis.com https://*.firebaseapp.com",
-  "frame-src https://accounts.google.com https://*.firebaseapp.com https://www.google.com",
+  "connect-src 'self' https://oauth2.googleapis.com",
+  "frame-src https://accounts.google.com",
   "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'"
 ].join('; ');
 app.use((req, res, next) => {
@@ -508,7 +497,6 @@ app.get('/api/state', (req, res) => {
     config: {
       storeName: STORE_NAME,
       googleClientId: env.GOOGLE_CLIENT_ID || '',
-      firebase: firebaseWebConfig(),
       telegramBot: botUsername || '',
       payments: paymentMethods(),
       meldapay: meldaEnabled(),
@@ -528,27 +516,148 @@ app.get('/api/state', (req, res) => {
 });
 
 /* ---------- Auth ---------- */
+
+/* ---------- Login & daftar dengan OTP lewat SMTP ---------- */
+const OTP_TTL = 5 * 60e3;
+const OTP_MAX_TRY = 5;
+const OTP_COOLDOWN = 30e3;
+const pendingAuth = new Map(); /* pendingId -> data pendaftaran/login yang menunggu OTP (hanya di memori) */
+setInterval(() => { const now = Date.now(); for (const [k, p] of pendingAuth) if (now > p.expires + 60e3) pendingAuth.delete(k); }, 60e3).unref();
+
+function smtpEnabled() { return !!(env.SMTP_HOST && env.SMTP_USER && env.SMTP_PASS); }
+let mailer = null;
+function getMailer() {
+  if (!mailer) {
+    const nodemailer = require('nodemailer');
+    mailer = nodemailer.createTransport({
+      host: env.SMTP_HOST,
+      port: Number(env.SMTP_PORT) || 587,
+      secure: String(env.SMTP_SECURE || 'false') === 'true',
+      auth: { user: env.SMTP_USER, pass: env.SMTP_PASS }
+    });
+  }
+  return mailer;
+}
+const maskEmail = e => { const [l, d] = String(e).split('@'); return l.slice(0, 2) + '*'.repeat(Math.max(2, l.length - 2)) + '@' + d; };
+const otpHash = (id, code) => crypto.createHash('sha256').update(id + ':' + code).digest('hex');
+const newCode = () => String(crypto.randomInt(100000, 1000000));
+
+async function sendOtpMail(to, name, code, label) {
+  if (!smtpEnabled()) {
+    /* SMTP belum diisi: kode tetap wajib dimasukkan, hanya dicetak di log server (untuk tes lokal) */
+    console.log(`[OTP] ${label} untuk ${to}: ${code}`);
+    return;
+  }
+  const html = `
+    <div style="background:#050b14;color:#e8fbff;padding:28px;font-family:Inter,Arial,sans-serif">
+      <div style="max-width:480px;margin:0 auto;background:#0b1626;border:1px solid rgba(0,229,255,.35);border-radius:16px;padding:26px">
+        <h2 style="margin:0 0 6px;color:#00e5ff;letter-spacing:2px">${esc(STORE_NAME)}</h2>
+        <p style="margin:0 0 16px;color:#7fa9b8;font-size:14px">Kode verifikasi ${esc(label)}</p>
+        <p style="margin:0 0 14px;font-size:14px;line-height:1.6">Halo <b>${esc(name || 'Pelanggan')}</b>, gunakan kode berikut:</p>
+        <div style="text-align:center;letter-spacing:10px;font-size:30px;font-weight:700;color:#00e5ff;background:rgba(0,229,255,.1);border:1px solid rgba(0,229,255,.4);border-radius:12px;padding:14px">${code}</div>
+        <p style="margin:16px 0 0;color:#7fa9b8;font-size:12px">Kode berlaku 5 menit. Jangan bagikan kode ini kepada siapa pun.</p>
+      </div>
+    </div>`;
+  await getMailer().sendMail({
+    from: env.SMTP_FROM || `"${STORE_NAME}" <${env.SMTP_USER}>`,
+    to,
+    subject: `[${STORE_NAME}] Kode ${label}: ${code}`,
+    html
+  });
+}
+
+function emailInUse(email, exceptUsername) {
+  return Object.values(db.users).some(x => x.username !== exceptUsername && (x.email || '').toLowerCase() === email);
+}
+function adminEmailList() { return (env.ADMIN_EMAILS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean); }
+
+/* Membuat kode baru untuk satu sesi pendaftaran/login, lalu mengirimnya ke email */
+async function startOtp(data, label, res, extra = {}) {
+  const pid = crypto.randomBytes(16).toString('hex');
+  const code = newCode();
+  pendingAuth.set(pid, { ...data, codeHash: otpHash(pid, code), expires: Date.now() + OTP_TTL, tries: 0, lastSent: Date.now() });
+  try {
+    await sendOtpMail(data.email, data.name, code, label);
+  } catch (e) {
+    pendingAuth.delete(pid);
+    console.error('[smtp] gagal kirim OTP:', e.message);
+    return res.status(502).json({ error: 'Gagal mengirim email kode OTP. Periksa pengaturan SMTP.' });
+  }
+  res.json({ pendingId: pid, maskedEmail: maskEmail(data.email), expiresIn: OTP_TTL / 1000, ...extra });
+}
+
 app.post('/api/auth/register', rateLimit({ windowMs: 60 * 60e3, max: 10, name: 'register' }), (req, res) => {
   const name = String(req.body.name || '').trim();
   const username = String(req.body.username || '').trim().toLowerCase();
+  const email = String(req.body.email || '').trim().toLowerCase();
   const password = String(req.body.password || '');
-  if (!name || !username || password.length < 8) return res.status(400).json({ error: 'Nama, username, dan password (min. 8 karakter) wajib diisi' });
-  if (name.length > 60) return res.status(400).json({ error: 'Nama terlalu panjang (maks. 60 karakter)' });
+  if (!name || !username || !email || password.length < 8) return res.status(400).json({ error: 'Nama, username, email, dan password (min. 8 karakter) wajib diisi' });
+  if (name.length > 40) return res.status(400).json({ error: 'Nama terlalu panjang (maks. 40 karakter)' });
   if (password.length > 128) return res.status(400).json({ error: 'Password terlalu panjang (maks. 128 karakter)' });
-  if (!/^[a-z0-9_.]{3,20}$/.test(username)) return res.status(400).json({ error: 'Username hanya huruf, angka, titik, atau underscore' });
+  if (!EMAIL_RE.test(email)) return res.status(400).json({ error: 'Format email tidak valid' });
+  if (!/^[a-z0-9_.]{3,20}$/.test(username)) return res.status(400).json({ error: 'Username hanya huruf, angka, titik, atau underscore (3-20 karakter)' });
   if (db.users[username]) return res.status(409).json({ error: 'Username sudah dipakai' });
-  db.users[username] = { username, name, role: 'user', provider: 'local', passwordHash: hashPw(password), balance: 0 };
-  saveDb();
-  notifyChannel(userNotif(db.users[username], 'Username & password'));
-  const token = newSession(username);
-  res.json({ token, me: publicUser(db.users[username]) });
+  if (emailInUse(email)) return res.status(409).json({ error: 'Email sudah terdaftar. Silakan masuk.' });
+  startOtp({ purpose: 'register', name, username, email, passwordHash: hashPw(password) }, 'Pendaftaran', res, { purpose: 'register' });
 });
 
-app.post('/api/auth/login', rateLimit({ windowMs: 15 * 60e3, max: 10, name: 'login', keyFn: req => req.ip + '|' + String(req.body.username || '').toLowerCase() }), (req, res) => {
-  const username = String(req.body.username || '').trim().toLowerCase();
-  const user = db.users[username];
-  if (!user || !checkPw(req.body.password, user.passwordHash)) return res.status(401).json({ error: 'Username atau password salah' });
-  res.json({ token: newSession(username), me: publicUser(user) });
+app.post('/api/auth/login', rateLimit({ windowMs: 15 * 60e3, max: 10, name: 'login', keyFn: req => req.ip + '|' + String(req.body.identifier || '').toLowerCase() }), (req, res) => {
+  /* Masuk langsung dengan username/email + password. OTP hanya dipakai saat daftar akun baru. */
+  const id = String(req.body.identifier || '').trim().toLowerCase();
+  const user = id.includes('@')
+    ? Object.values(db.users).find(u => (u.email || '').toLowerCase() === id)
+    : db.users[id];
+  if (!user || !checkPw(req.body.password, user.passwordHash)) return res.status(401).json({ error: 'Username/email atau password salah' });
+  res.json({ token: newSession(user.username), me: publicUser(user) });
+});
+
+app.post('/api/auth/verify', rateLimit({ windowMs: 15 * 60e3, max: 40, name: 'verify' }), (req, res) => {
+  const pid = String(req.body.pendingId || '');
+  const code = String(req.body.code || '').trim();
+  const p = pendingAuth.get(pid);
+  if (!p || Date.now() > p.expires) { pendingAuth.delete(pid); return res.status(400).json({ error: 'Kode sudah tidak berlaku. Minta kode baru.' }); }
+  if (!/^\d{6}$/.test(code)) return res.status(400).json({ error: 'Kode OTP harus 6 digit' });
+  const ok = crypto.timingSafeEqual(Buffer.from(otpHash(pid, code)), Buffer.from(p.codeHash));
+  if (!ok) {
+    p.tries++;
+    if (p.tries >= OTP_MAX_TRY) { pendingAuth.delete(pid); return res.status(429).json({ error: 'Terlalu banyak kode salah. Ulangi dari awal.' }); }
+    return res.status(400).json({ error: `Kode salah. Sisa percobaan: ${OTP_MAX_TRY - p.tries}` });
+  }
+  pendingAuth.delete(pid); /* OTP hanya bisa dipakai sekali */
+
+  let user;
+  if (p.purpose === 'register') {
+    if (db.users[p.username]) return res.status(409).json({ error: 'Username sudah dipakai' });
+    if (emailInUse(p.email)) return res.status(409).json({ error: 'Email sudah terdaftar. Silakan masuk.' });
+    user = db.users[p.username] = { username: p.username, name: p.name, email: p.email, emailVerified: true, role: 'user', provider: 'local', passwordHash: p.passwordHash, balance: 0 };
+    notifyChannel(userNotif(user, 'Username & password (OTP email)'));
+  } else {
+    user = db.users[p.username];
+    if (!user) return res.status(404).json({ error: 'Akun tidak ditemukan' });
+    user.emailVerified = true;
+  }
+  if (adminEmailList().includes((user.email || '').toLowerCase())) user.role = 'admin';
+  saveDb();
+  res.json({ token: newSession(user.username), me: publicUser(user) });
+});
+
+app.post('/api/auth/resend', rateLimit({ windowMs: 15 * 60e3, max: 10, name: 'resend' }), async (req, res) => {
+  const pid = String(req.body.pendingId || '');
+  const p = pendingAuth.get(pid);
+  if (!p) return res.status(400).json({ error: 'Sesi sudah berakhir. Ulangi dari awal.' });
+  if (Date.now() - p.lastSent < OTP_COOLDOWN) return res.status(429).json({ error: 'Tunggu 30 detik sebelum kirim ulang.' });
+  const code = newCode();
+  p.codeHash = otpHash(pid, code);
+  p.expires = Date.now() + OTP_TTL;
+  p.tries = 0;
+  p.lastSent = Date.now();
+  try {
+    await sendOtpMail(p.email, p.name, code, p.purpose === 'register' ? 'Pendaftaran' : 'Masuk');
+  } catch (e) {
+    console.error('[smtp] gagal kirim ulang OTP:', e.message);
+    return res.status(502).json({ error: 'Gagal mengirim email kode OTP.' });
+  }
+  res.json({ ok: true, maskedEmail: maskEmail(p.email) });
 });
 
 /* Login Google: credential (ID token) dicek ke server Google, lalu dibuat sesi */
@@ -1537,44 +1646,6 @@ app.delete('/api/admin/products/:id/files/:fid', auth, adminOnly, (req, res) => 
   try { fs.unlinkSync(path.join(FILES_DIR, f.stored)); } catch (e) { /* file sudah tidak ada */ }
   saveDb();
   res.json({ ok: true });
-});
-
-/* ---------- Firebase: daftar dan masuk dengan Google atau email ---------- */
-app.post('/api/auth/firebase', rateLimit({ windowMs: 15 * 60e3, max: 30, name: 'firebase' }), async (req, res) => {
-  if (!firebaseEnabled()) return res.status(503).json({ error: 'Login Firebase belum diaktifkan' });
-  const idToken = String(req.body.idToken || '');
-  if (!idToken || idToken.length > 8000) return res.status(400).json({ error: 'Token tidak valid' });
-  let d;
-  try {
-    d = await fbInit().auth().verifyIdToken(idToken, true);
-  } catch (e) {
-    return res.status(401).json({ error: 'Verifikasi Firebase gagal, silakan coba lagi' });
-  }
-  const provider = d.firebase && d.firebase.sign_in_provider;
-  const email = String(d.email || '').toLowerCase();
-  if (!email) return res.status(400).json({ error: 'Akun ini tidak memiliki email' });
-  if (provider === 'password' && !d.email_verified) {
-    return res.status(403).json({ error: 'Verifikasi email kamu dulu. Cek kotak masuk atau folder spam, lalu masuk lagi.', needVerify: true });
-  }
-  const all = Object.values(db.users);
-  let user = all.find(u => u.firebaseUid === d.uid) || all.find(u => u.email === email || u.googleEmail === email);
-  if (!user) {
-    let base = email.split('@')[0].replace(/[^a-z0-9_]/g, '').slice(0, 12);
-    if (base.length < 3) base = 'user' + base;
-    let key = base;
-    while (db.users[key]) key = base + crypto.randomBytes(2).toString('hex');
-    user = db.users[key] = {
-      username: key, name: String(d.name || email.split('@')[0]).slice(0, 60), email,
-      role: 'user', provider: 'firebase', balance: 0
-    };
-    notifyChannel(userNotif(user, provider === 'google.com' ? 'Google (Firebase)' : 'Email (Firebase)'));
-  }
-  user.firebaseUid = d.uid;
-  user.emailVerified = true;
-  const adminEmails = (env.ADMIN_EMAILS || '').split(',').map(x => x.trim().toLowerCase());
-  if (adminEmails.includes(email)) user.role = 'admin';
-  saveDb();
-  res.json({ token: newSession(user.username), me: publicUser(user) });
 });
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Endpoint tidak ditemukan' }));
