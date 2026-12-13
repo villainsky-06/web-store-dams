@@ -129,6 +129,31 @@ function readImage(file, cb, max = 320){
 }
 
 /* ============ API ============ */
+/* Upload file dengan progres (XHR, karena fetch tidak menyediakan progres upload) */
+function uploadFile(path, file, onProgress){
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', path);
+    if(token) xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+    xhr.upload.onprogress = e => { if(e.lengthComputable && onProgress) onProgress(e.loaded / e.total); };
+    xhr.onload = () => {
+      let j = {};
+      try{ j = JSON.parse(xhr.responseText || '{}'); }catch(_){}
+      if(xhr.status >= 200 && xhr.status < 300) resolve(j);
+      else reject(new Error(j.error || 'Upload gagal'));
+    };
+    xhr.onerror = () => reject(new Error('Koneksi terputus saat upload'));
+    const fd = new FormData();
+    fd.append('file', file);
+    xhr.send(fd);
+  });
+}
+function showProg(box, pct, label){
+  if(!box) return;
+  box.hidden = false;
+  box.querySelector('i').style.width = Math.round(pct * 100) + '%';
+  box.querySelector('span').textContent = label + ' — ' + Math.round(pct * 100) + '%';
+}
 async function api(path, opts = {}){
   const isForm = opts.body instanceof FormData;
   const headers = isForm ? {} : {'Content-Type':'application/json'};
@@ -669,7 +694,7 @@ function viewRiwayat(){
         ${t.manual && ['Menunggu pembayaran','Verifikasi admin'].includes(t.status) ? `<button class="btn small" data-go="pay" data-p="${esc(t.id)}" style="align-self:flex-start">${t.status === 'Menunggu pembayaran' ? 'Bayar' : 'Lihat'}</button>` : ''}
         ${t.type === 'sewa' && t.expiresAt ? `<div class="muted small">Sewa ${t.rentQty} ${t.rentUnit === 'bulan' ? 'bulan' : 'hari'}, berlaku sampai ${fmtDate(t.expiresAt)}${new Date(t.expiresAt) < new Date() ? ' (sudah berakhir)' : ''}</div>` : ''}
         ${t.status === 'Diproses' ? `<p class="muted small">Panel sedang dibuat, mohon tunggu sebentar. Data login akan muncul di sini.</p>` : ''}
-        ${(t.downloads || []).map(d => `<button class="btn small" data-act="dl" data-t="${esc(d.token)}" data-n="${esc(d.name)}" style="align-self:flex-start">${ic('check')} Unduh ${esc(d.name)} ${d.left > 0 ? `<span class="muted small">(sisa ${d.left}x)</span>` : '<span class="muted small">(batas habis)</span>'}</button>`).join('')}
+        ${(t.downloads || []).map(d => `<button class="btn small" data-act="dl" data-t="${esc(d.token)}" data-n="${esc(d.name)}" style="align-self:flex-start">${ic('check')} Unduh ${esc(d.name)} ${d.left === null ? '<span class="muted small">(tanpa batas)</span>' : d.left > 0 ? `<span class="muted small">(sisa ${d.left}x)</span>` : '<span class="muted small">(batas habis)</span>'} </button>`).join('')}
         ${PAID_WAIT.includes(t.status) ? ownerContactHTML(t) : ''}
         ${t.status === 'Menunggu admin' ? `<p class="muted small">Pesanan sudah dibayar dan sedang diproses admin. Detail akan muncul di sini.</p>` : ''}
       </div>`).join('')
@@ -1031,6 +1056,14 @@ function viewKelola(){
     ${kelolaTabs()}
 
     ${kelolaTab === 'list' ? `
+    <form id="dlSettingsForm" class="glass inline" data-anim style="padding:14px;margin-top:8px">
+      <div class="row-in">
+        <label class="field" style="flex:1">Batas unduh per pembelian (0 = tanpa batas)<input type="number" name="max" min="0" max="1000" value="${S.config.downloads.max}" required></label>
+        <label class="field" style="flex:1">Masa berlaku link (hari)<input type="number" name="days" min="1" max="365" value="${S.config.downloads.days}" required></label>
+        <button class="btn small" type="submit">Simpan</button>
+      </div>
+      <div class="muted small">Berlaku untuk pembelian baru. Pesanan yang sudah ada tetap memakai batas saat dibeli.</div>
+    </form>
     <h3 class="sub" data-anim>Kategori (${cats.length})</h3>
     <form id="catForm" class="glass inline" data-anim style="padding:14px;margin-top:8px">
       <div class="row-in">
@@ -1099,6 +1132,7 @@ ${hasVar(p) ? '' : `<form class="stockform" data-stock="${esc(p.id)}">${stockFie
           <option value="sewa">Sewa (harga per hari atau per bulan)</option>
         </select></label>
         <label class="field">File produk dari perangkat (APK, zip, dll., bisa lebih dari satu)<input type="file" id="prodFiles" multiple accept=".apk,.zip,.rar,.7z,.tar,.gz,.pdf,.txt,.py,.js,.json,.html,.php,.java,.kt,.sql,.csv,.md"></label>
+        <div class="upprog" id="prodUpProg" hidden><div class="upbar"><i></i></div><span class="muted small"></span></div>
         <label class="field">Daftar link (opsional, untuk file/aplikasi, satu per baris)<textarea name="links" rows="3" placeholder="https://link-1.com"></textarea></label>
         <label class="field">Produk populer<select name="popular"><option value="0">Tidak</option><option value="1">Ya, tampil di slider</option></select></label>
         <label class="field">Stok (jika produk punya varian, diatur per varian)<span class="stockrow">${stockFields({stock:1})}</span></label>
@@ -1303,6 +1337,11 @@ function fileManagerHTML(p){
     <div class="muted small">File produk: ${files.length ? files.length + ' file' : 'belum ada. Upload di sini, atau kirim file ke bot Telegram dengan caption #' + esc(p.id)}.</div>
     ${files.map(f => `<div class="fileitem"><span>${esc(f.name)} <span class="muted small">(${(f.size / 1048576).toFixed(2)} MB)</span></span><button class="btn ghost small" data-act="file-del" data-p="${esc(p.id)}" data-f="${esc(f.id)}">Hapus</button></div>`).join('')}
     <label class="btn ghost small upl">${ic('image')} Upload file<input type="file" data-upfile="${esc(p.id)}" hidden></label>
+    <div class="upprog" data-prog="${esc(p.id)}" hidden><div class="upbar"><i></i></div><span class="muted small"></span></div>
+    <form class="dlprodform" data-dlprod="${esc(p.id)}" style="display:flex;gap:8px;align-items:flex-end;margin-top:8px;flex-wrap:wrap">
+      <label class="field" style="flex:1;min-width:160px">Batas unduh produk ini<input type="number" name="max" min="0" max="1000" value="${p.dlMax == null ? '' : p.dlMax}" placeholder="ikut global (${S.config.downloads.max})"></label>
+      <button class="btn ghost small" type="submit">Simpan batas</button>
+    </form>
   </div>`;
 }
 
@@ -1322,14 +1361,17 @@ document.addEventListener('change', async e => {
     return;
   }
   if(!(inp instanceof HTMLInputElement) || !inp.dataset.upfile || !inp.files[0]) return;
-  const fd = new FormData();
-  fd.append('file', inp.files[0]);
+  const file = inp.files[0];
+  const box = document.querySelector('[data-prog="' + inp.dataset.upfile + '"]');
   try{
-    toast('Mengupload file...');
-    await api('/api/admin/products/' + inp.dataset.upfile + '/files', {method:'POST', body: fd});
+    await uploadFile('/api/admin/products/' + inp.dataset.upfile + '/files', file, pct => showProg(box, pct, file.name));
+    if(box) box.hidden = true;
     toast('File berhasil diupload');
     await reload();
-  }catch(err){ toast(err.message); }
+  }catch(err){
+    if(box) box.hidden = true;
+    toast(err.message);
+  }
 });
 document.addEventListener('visibilitychange', async () => {
   if(document.visibilityState === 'visible' && route === 'profile' && token){ await refresh(); render(); }
@@ -1635,13 +1677,15 @@ document.addEventListener('submit', async e => {
       window.__pendingImg = null;
       /* Upload file dari perangkat untuk produk yang baru dibuat */
       const picked = [...(document.getElementById('prodFiles')?.files || [])];
+      const box = document.getElementById('prodUpProg');
       let failed = [];
-      for(const file of picked){
-        const fdu = new FormData();
-        fdu.append('file', file);
-        try{ await api('/api/admin/products/' + created.product.id + '/files', {method:'POST', body: fdu}); }
-        catch(e){ failed.push(file.name + ' (' + e.message + ')'); }
+      for(let i = 0; i < picked.length; i++){
+        const file = picked[i];
+        try{
+          await uploadFile('/api/admin/products/' + created.product.id + '/files', file, pct => showProg(box, pct, '(' + (i + 1) + '/' + picked.length + ') ' + file.name));
+        }catch(e){ failed.push(file.name + ' (' + e.message + ')'); }
       }
+      if(box) box.hidden = true;
       if(failed.length) toast('Sebagian file gagal diupload: ' + failed.join(', '));
       else toast('Produk ditambahkan' + (picked.length ? ' + ' + picked.length + ' file' : ''));
       kelolaTab = 'list';
@@ -1680,6 +1724,16 @@ document.addEventListener('submit', async e => {
     if(f.classList.contains('linkform')){
       await api('/api/admin/products/' + f.dataset.link, {method:'PATCH', body:{links: fd.links || ''}});
       toast('Daftar link disimpan');
+      return reload();
+    }
+    if(f.id === 'dlSettingsForm'){
+      await api('/api/admin/settings/downloads', {method:'PATCH', body:{max: fd.max, days: fd.days}});
+      toast('Batas unduh disimpan');
+      return reload();
+    }
+    if(f.classList.contains('dlprodform')){
+      await api('/api/admin/products/' + f.dataset.dlprod + '/downloads', {method:'PATCH', body:{max: fd.max}});
+      toast('Batas unduh produk disimpan');
       return reload();
     }
     if(f.dataset.rent){
