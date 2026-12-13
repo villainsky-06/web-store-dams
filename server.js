@@ -1197,7 +1197,8 @@ app.post('/api/purchase', auth, async (req, res) => {
     return res.json({ transaction: publicTrx(srent), balance: user.balance });
   }
 
-  const delivered = !!link;
+  /* Produk file yang sudah diupload admin: link unduh langsung dibuat, jadi pesanan dianggap berhasil */
+  const delivered = !!link || (isFile && (product.files || []).length > 0);
   const trx = {
     id: newTrxId(),
     username: user.username,
@@ -1656,7 +1657,7 @@ app.get('/api/download/:token', auth, (req, res) => {
 });
 
 /* ---------- Admin: upload dan hapus file produk ---------- */
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 45 * 1024 * 1024, files: 1 } });
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 100 * 1024 * 1024, files: 1 } });
 /* Pulihkan database dari file backup (db.json). Database yang sekarang disimpan dulu sebagai cadangan. */
 app.post('/api/admin/restore', auth, adminOnly, upload.single('file'), (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'Pilih file db.json terlebih dahulu' });
@@ -1700,7 +1701,7 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Endpoint tidak dite
 
 /* Penanganan error terpusat: pesan umum ke browser, detail hanya di log server */
 app.use((err, req, res, next) => {
-  if (err && err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'Ukuran file melebihi 45 MB' });
+  if (err && err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'Ukuran file melebihi 100 MB' });
   if (err && err.type === 'entity.too.large') return res.status(413).json({ error: 'Data terlalu besar' });
   if (err && err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Format data tidak valid' });
   console.error('[error]', err && err.stack ? err.stack : err);
