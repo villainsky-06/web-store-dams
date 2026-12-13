@@ -414,7 +414,7 @@ function cardHTML(p, cls = '', anim = true){
       <div class="pcat">${esc(p.cat)}</div>
       <div class="pprice">${priceText(p)}</div>
       ${(hasVar(p) || p.type === 'panel' || p.type === 'sewa')
-        ? `<button class="btn buy-sm" data-go="detail" data-p="${esc(p.id)}" ${p.inStock ? '' : 'disabled'}>${ic('cart')} ${p.inStock ? (p.type === 'panel' ? 'Buat panel' : p.type === 'sewa' ? 'Sewa' : 'Pilih paket') : 'Habis'}</button>`
+        ? `<button class="btn buy-sm" data-go="detail" data-p="${esc(p.id)}" ${p.inStock ? '' : 'disabled'}>${ic('cart')} ${p.inStock ? (p.type === 'panel' ? 'Beli' : p.type === 'sewa' ? 'Sewa' : 'Pilih paket') : 'Habis'}</button>`
         : `<button class="btn buy-sm" data-act="buy-open" data-p="${esc(p.id)}" ${p.inStock ? '' : 'disabled'}>${ic('cart')} ${p.inStock ? 'Beli' : 'Habis'}</button>`}
     </article>`;
 }
