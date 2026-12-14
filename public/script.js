@@ -241,12 +241,36 @@ function fadeInPage(){
   const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   if(!window.gsap || reduce) return;
   gsap.killTweensOf(app);
-  gsap.fromTo(app, {opacity:0, y:6}, {opacity:1, y:0, duration:.3, ease:'power2.out', clearProps:'opacity,transform'});
+  gsap.fromTo(app, {opacity:0, y:14}, {opacity:1, y:0, duration:.5, ease:'power3.out', clearProps:'opacity,transform'});
+}
+/* Angka dashboard bergerak naik dari 0 sampai nilai sebenarnya */
+let countTweens = [];
+function stopCounts(){ countTweens.forEach(t => t.kill()); countTweens = []; }
+function countUp(root){
+  stopCounts();
+  const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if(!window.gsap || reduce) return;
+  root.querySelectorAll('[data-count]').forEach((el, i) => {
+    const end = Number(el.dataset.count) || 0;
+    if(!end) return;
+    const money = el.dataset.fmt === 'rp';
+    const fmt = v => money ? rp(v) : Math.round(v).toLocaleString('id-ID');
+    const o = {v:0};
+    el.textContent = fmt(0);
+    countTweens.push(gsap.to(o, {v:end, duration:end > 1000000 ? 1.8 : 1.3, delay:.3 + i * .08, ease:'power2.out',
+      onUpdate:() => { el.textContent = fmt(o.v); },
+      onComplete:() => { el.textContent = fmt(end); }}));
+  });
 }
 function scrollTop(){ lenis ? lenis.scrollTo(0, {duration:.8}) : window.scrollTo({top:0, behavior:'smooth'}); }
+/* Item halaman naik pelan satu per satu. Hanya item yang terlihat di layar yang dianimasikan,
+   item di bawah layar langsung tampil biasa supaya ringan dan tidak patah-patah. */
 function enterItems(sel){
   if(!window.gsap) return;
-  gsap.fromTo(sel, {y:12, opacity:0}, {y:0, opacity:1, duration:.4, stagger:{amount:.25}, ease:'power2.out', clearProps:'transform,opacity'});
+  const vh = window.innerHeight || 800;
+  const els = [...document.querySelectorAll(sel)].filter(el => el.getBoundingClientRect().top < vh * 1.05);
+  if(!els.length) return;
+  gsap.fromTo(els, {y:26, opacity:0}, {y:0, opacity:1, duration:.75, stagger:{amount:Math.min(.4, els.length * .05)}, ease:'power3.out', clearProps:'transform,opacity', overwrite:'auto'});
 }
 /* Bintang acak di latar splash: posisi, ukuran, dan kecepatan kedip berbeda-beda */
 function buildStars(el, n){
@@ -309,7 +333,7 @@ function leavePage(){
   const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   if(!window.gsap || reduce || !app.firstElementChild) return Promise.resolve();
   gsap.killTweensOf(app);
-  return new Promise(res => gsap.to(app, {opacity:0, duration:.14, ease:'power1.in', onComplete:res}));
+  return new Promise(res => gsap.to(app, {opacity:0, y:-10, duration:.18, ease:'power2.in', onComplete:res}));
 }
 /* Slider Produk Populer: bergerak pelan kanan ke kiri, tapi bisa di-scroll / digeser user (sentuh, mouse drag, trackpad) */
 let mqRaf = 0;
@@ -484,6 +508,7 @@ function heroFxCycle(tok){
 function render(opts = {}){
   if(!categories().includes(category)) category = 'Semua';
   if(route !== 'home') stopHeroFx();
+  stopCounts();
   document.documentElement.dataset.theme = theme();
   document.body.classList.toggle('is-admin', isAdmin());
   /* Kolom pencarian hanya di Home dan Produk */
@@ -500,6 +525,7 @@ function render(opts = {}){
   mountBannerVideo();
   initMarquee();
   if(opts.anim) enterItems('#app [data-anim]');
+  if(opts.anim && route === 'dashboard' && !adminWait) countUp(app);
   requestAnimationFrame(() => fitNames($('#app')));
 }
 function theme(){ return localStorage.getItem('dams_theme') || 'dark'; }
@@ -987,12 +1013,12 @@ function viewDashboard(){
   return `
     <h2 class="title" data-anim>Dashboard Admin</h2>
     <div class="stats">
-      <div class="glass stat" data-anim><span>${adminProducts.length}</span><small>Total Produk</small></div>
-      <div class="glass stat" data-anim><span>${ready}</span><small>Stok Tersedia</small></div>
-      <div class="glass stat" data-anim><span>${adminProducts.length - ready}</span><small>Stok Habis</small></div>
-      <div class="glass stat" data-anim><span>${adminTrx.length}</span><small>Transaksi</small></div>
+      <div class="glass stat" data-anim><span data-count="${adminProducts.length}">${adminProducts.length}</span><small>Total Produk</small></div>
+      <div class="glass stat" data-anim><span data-count="${ready}">${ready}</span><small>Stok Tersedia</small></div>
+      <div class="glass stat" data-anim><span data-count="${adminProducts.length - ready}">${adminProducts.length - ready}</span><small>Stok Habis</small></div>
+      <div class="glass stat" data-anim><span data-count="${adminTrx.length}">${adminTrx.length}</span><small>Transaksi</small></div>
     </div>
-    <div class="glass revbox" data-anim><small class="muted">Total pendapatan</small><div class="neon big">${rp(rev)}</div></div>
+    <div class="glass revbox" data-anim><small class="muted">Total pendapatan</small><div class="neon big" data-count="${rev}" data-fmt="rp">${rp(rev)}</div></div>
 
     <h3 class="sub" data-anim>Topup Menunggu Verifikasi (${waitTop.length})</h3>
     ${waitTop.length ? waitTop.map(t => `

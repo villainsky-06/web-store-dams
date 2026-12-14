@@ -473,3 +473,6 @@ img.proof.zoom{max-height:80vh;cursor:zoom-out}
 .bk-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .bk-actions .btn{width:100%;height:46px;justify-content:center;padding:0 12px;font-size:13px;white-space:nowrap}
 @media (max-width:420px){.bk-actions{grid-template-columns:1fr}}
+
+/* Angka hitung naik: lebar digit tetap supaya tidak bergoyang */
+.stat span,.revbox .big{font-variant-numeric:tabular-nums}
