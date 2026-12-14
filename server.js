@@ -314,7 +314,13 @@ function dlMaxFor(product) { return Number.isInteger(product && product.dlMax) ?
 
 /* File disimpan dengan nama acak. File yang berbahaya (.exe, .bat, .msi, dll.) tidak diizinkan. */
 /* srcPath = file sementara hasil upload (disk). Dipindah ke folder file produk tanpa dimuat ke memori. */
-function saveProductFile(product, srcPath, originalName, size) {
+/* Nama tampilan dari form: ekstensi dipaksa mengikuti file asli supaya jenis file tidak berubah */
+function cleanDisplayName(raw, ext) {
+  const s = path.basename(String(raw || '')).replace(/[^\w.\- ()\[\]]/g, '_').trim();
+  const base = s.replace(/\.[^.]*$/, '').trim().slice(0, 100);
+  return (base || 'file') + ext;
+}
+function saveProductFile(product, srcPath, originalName, size, displayName) {
   const ext = path.extname(String(originalName || '')).slice(1).toLowerCase();
   if (!ALLOWED_EXT.has(ext)) { removeTmp(srcPath); throw new Error('Jenis file tidak diizinkan: .' + ext); }
   if (!size) { removeTmp(srcPath); throw new Error('File kosong'); }
@@ -325,7 +331,7 @@ function saveProductFile(product, srcPath, originalName, size) {
   try { fs.renameSync(srcPath, dest); }
   catch (_) { fs.copyFileSync(srcPath, dest); removeTmp(srcPath); }
   try { fs.chmodSync(dest, 0o600); } catch (_) {}
-  const name = path.basename(String(originalName)).replace(/[^\w.\- ()\[\]]/g, '_').slice(0, 120);
+  const name = displayName ? cleanDisplayName(displayName, '.' + ext) : path.basename(String(originalName)).replace(/[^\w.\- ()\[\]]/g, '_').slice(0, 120);
   const entry = { id, name, stored, size };
   product.files = [...(product.files || []), entry];
   saveDb();
@@ -1763,7 +1769,7 @@ app.post('/api/admin/products/:id/files', auth, adminOnly, upload.single('file')
   if (!p) return res.status(404).json({ error: 'Produk tidak ditemukan' });
   if (!req.file) return res.status(400).json({ error: 'Pilih file terlebih dahulu' });
   try {
-    const f = saveProductFile(p, req.file.path, req.file.originalname, req.file.size);
+    const f = saveProductFile(p, req.file.path, req.file.originalname, req.file.size, req.body && req.body.name);
     res.json({ file: { id: f.id, name: f.name, size: f.size } });
   } catch (e) {
     res.status(400).json({ error: e.message });
