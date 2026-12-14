@@ -400,6 +400,13 @@ async function handleTgMessage(m) {
   const text = (m.text || '').trim();
   const isOwner = String(m.from.id) === String(env.TELEGRAM_OWNER_ID);
 
+  if (text.startsWith('/backup')) {
+    if (!isOwner) return reply('Perintah ini khusus owner.');
+    if (backupBusy) return reply('Backup sedang berjalan, tunggu sampai selesai.');
+    sendBackupToTelegram(chatId); /* berjalan di latar belakang */
+    return;
+  }
+
   if (text.startsWith('/start')) {
     const code = text.split(/\s+/)[1];
     if (!code) return reply('Halo! Untuk menerima file pesanan, buka menu Profil di website DAMSSTORE, lalu tekan tombol Hubungkan Telegram.');
@@ -1763,6 +1770,141 @@ const upload = multer({
   storage: multer.diskStorage({ destination: UPLOAD_TMP, filename: (req, file, cb) => cb(null, crypto.randomBytes(16).toString('hex')) }),
   limits: { fileSize: 1024 * 1024 * 1024, files: 1 }
 });
+/* ---------- Backup: db.json + .env + kunci .key + file produk, dalam satu zip ---------- */
+const archiver = require('archiver');
+const backupTickets = new Map(); /* ticket -> { exp } */
+setInterval(() => { const now = Date.now(); for (const [k, v] of backupTickets) if (v.exp < now) backupTickets.delete(k); }, 60e3).unref();
+
+/* Isi .env untuk backup: pakai file .env jika ada; di Railway/VPS yang memakai variabel server, ambil dari variabel yang aktif */
+function envForBackup() {
+  const envFile = path.join(__dirname, '.env');
+  if (fs.existsSync(envFile)) return { source: '.env (file)', text: fs.readFileSync(envFile, 'utf8') };
+  const keys = new Set();
+  try {
+    for (const line of fs.readFileSync(path.join(__dirname, '.env.example'), 'utf8').split('\n')) {
+      const m = line.match(/^\s*([A-Z0-9_]+)\s*=/);
+      if (m) keys.add(m[1]);
+    }
+  } catch (_) {}
+  const lines = [...keys].filter(k => process.env[k] !== undefined).map(k => k + '=' + process.env[k]);
+  return { source: 'variabel server (process.env)', text: lines.join('\n') + '\n' };
+}
+
+app.post('/api/admin/backup', rateLimit({ windowMs: 60 * 60e3, max: 20, name: 'backup' }), auth, adminOnly, (req, res) => {
+  const admin = db.users[req.user.username];
+  const pw = String((req.body && req.body.password) || '');
+  if (!admin || !admin.passwordHash || !checkPw(pw, admin.passwordHash)) return res.status(401).json({ error: 'Password admin salah' });
+  const ticket = crypto.randomBytes(24).toString('hex');
+  backupTickets.set(ticket, { exp: Date.now() + 60e3 });
+  res.json({ url: '/api/backup/' + ticket });
+});
+
+app.get('/api/backup/:ticket', (req, res) => {
+  const tk = backupTickets.get(req.params.ticket);
+  backupTickets.delete(req.params.ticket); /* sekali pakai */
+  if (!tk || Date.now() > tk.exp) return res.status(410).send('Link backup sudah tidak berlaku. Buat ulang dari dashboard.');
+  saveDb(); /* pastikan db.json terbaru */
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', `attachment; filename="damsstore-backup-${stamp}.zip"`);
+  const archive = archiver('zip', { zlib: { level: 6 } });
+  archive.on('error', err => { console.error('[backup] gagal:', err.message); res.destroy(err); });
+  archive.pipe(res);
+  fillBackupArchive(archive);
+  archive.finalize();
+});
+
+/* Isi zip backup (dipakai oleh unduhan browser dan pengiriman ke Telegram) */
+function fillBackupArchive(archive) {
+  archive.file(DB_FILE, { name: 'data/db.json' });
+  const keyFile = path.join(__dirname, 'data', '.key');
+  if (fs.existsSync(keyFile)) archive.file(keyFile, { name: 'data/.key' });
+  if (fs.existsSync(FILES_DIR)) archive.directory(FILES_DIR, 'data/files');
+  const envInfo = envForBackup();
+  archive.append(envInfo.text, { name: '.env' });
+  archive.append([
+    'Backup DAMSSTORE',
+    'Dibuat: ' + new Date().toISOString(),
+    'Isi: data/db.json, data/.key, data/files/, .env',
+    'Sumber .env: ' + envInfo.source,
+    '',
+    'PERINGATAN: file .env dan .key berisi rahasia. Simpan backup ini dengan aman.',
+    'Cara pulihkan: taruh isi zip di folder project (ganti data/ dan .env), lalu jalankan server.',
+  ].join('\n') + '\n', { name: 'BACKUP-INFO.txt' });
+}
+
+/* Simpan backup ke file sementara di disk (tidak dimuat ke memori) */
+function buildBackupZip(dest) {
+  return new Promise((resolve, reject) => {
+    saveDb();
+    const out = fs.createWriteStream(dest);
+    const archive = archiver('zip', { zlib: { level: 6 } });
+    out.on('close', resolve);
+    out.on('error', reject);
+    archive.on('error', reject);
+    archive.pipe(out);
+    fillBackupArchive(archive);
+    archive.finalize();
+  });
+}
+
+/* Kirim backup ke Telegram owner. Zip dipotong per 45 MB (batas Bot API 50 MB), tiap potongan dikirim sebagai dokumen. */
+let backupBusy = false;
+const sleepMs = ms => new Promise(r => setTimeout(r, ms));
+async function sendBackupToTelegram(chatId) {
+  if (backupBusy) return { busy: true };
+  backupBusy = true;
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const base = 'damsstore-backup-' + stamp + '.zip';
+  const tmpZip = path.join(UPLOAD_TMP, 'backup-' + stamp + '.zip');
+  const PART = 45 * 1024 * 1024;
+  try {
+    await tgSend(chatId, 'Membuat backup, mohon tunggu...');
+    await buildBackupZip(tmpZip);
+    const size = fs.statSync(tmpZip).size;
+    const parts = Math.max(1, Math.ceil(size / PART));
+    const fd = fs.openSync(tmpZip, 'r');
+    try {
+      for (let i = 0; i < parts; i++) {
+        const start = i * PART;
+        const len = Math.min(PART, size - start);
+        const buf = Buffer.alloc(len);
+        fs.readSync(fd, buf, 0, len, start);
+        const name = `${base}.part${String(i + 1).padStart(3, '0')}`;
+        const form = new FormData();
+        form.append('chat_id', String(chatId));
+        let caption = `Backup DAMSSTORE (${i + 1}/${parts})`;
+        if (i === 0 && parts > 1) caption += `\nGabungkan setelah semua part diterima:\nLinux/Mac: cat ${base}.part* > backup.zip\nWindows: copy /b ${base}.part* backup.zip`;
+        form.append('caption', caption);
+        form.append('document', new Blob([buf]), name);
+        await tgCall('sendDocument', form);
+        if (i < parts - 1) await sleepMs(1200);
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
+    await tgSend(chatId, `Backup selesai dikirim (${parts} file). Simpan semua part dengan aman.`);
+    return { parts };
+  } catch (e) {
+    console.error('[backup telegram] gagal:', e.message);
+    await tgSend(chatId, 'Backup gagal dikirim: ' + esc(e.message));
+    return { error: e.message };
+  } finally {
+    removeTmp(tmpZip);
+    backupBusy = false;
+  }
+}
+
+app.post('/api/admin/backup/telegram', rateLimit({ windowMs: 60 * 60e3, max: 10, name: 'backup-tg' }), auth, adminOnly, (req, res) => {
+  const admin = db.users[req.user.username];
+  const pw = String((req.body && req.body.password) || '');
+  if (!admin || !admin.passwordHash || !checkPw(pw, admin.passwordHash)) return res.status(401).json({ error: 'Password admin salah' });
+  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_OWNER_ID) return res.status(400).json({ error: 'Telegram belum diatur. Isi TELEGRAM_BOT_TOKEN dan TELEGRAM_OWNER_ID.' });
+  if (backupBusy) return res.status(409).json({ error: 'Backup sedang berjalan, tunggu sampai selesai.' });
+  sendBackupToTelegram(env.TELEGRAM_OWNER_ID); /* berjalan di latar belakang */
+  res.json({ ok: true, message: 'Backup sedang dibuat dan dikirim ke Telegram owner. Owner akan menerima pesan saat selesai.' });
+});
+
 /* Pulihkan database dari file backup (db.json). Database yang sekarang disimpan dulu sebagai cadangan. */
 app.post('/api/admin/restore', auth, adminOnly, upload.single('file'), (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'Pilih file db.json terlebih dahulu' });
