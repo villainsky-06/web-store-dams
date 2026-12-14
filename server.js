@@ -109,6 +109,20 @@ function checkPw(pw, stored) {
   saveDb();
 })();
 
+/* Migrasi sekali jalan: akun Google lama berusername g_email@... diganti ke format baru (dams_g).
+   Hanya akun yang usernamenya masih bawaan otomatis; username yang sudah diubah sendiri oleh user tidak disentuh. */
+(function migrateGoogleUsernames() {
+  let changed = 0;
+  if (!Array.isArray(db.topups)) db.topups = [];
+  if (!Array.isArray(db.transactions)) db.transactions = [];
+  for (const u of Object.values(db.users)) {
+    if (u.provider !== 'google' || !u.googleEmail || u.username !== 'g_' + u.googleEmail) continue;
+    renameUser(u.username, googleUsername(u.googleEmail));
+    changed++;
+  }
+  if (changed) { saveDb(); console.log('[migrasi] username Google diperbarui:', changed); }
+})();
+
 /* ================= TELEGRAM ================= */
 const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const rp = n => 'Rp ' + Number(n || 0).toLocaleString('id-ID');
@@ -807,7 +821,7 @@ app.post('/api/auth/google', rateLimit({ windowMs: 15 * 60e3, max: 30, name: 'go
     const adminEmails = (env.ADMIN_EMAILS || '').split(',').map(s => s.trim().toLowerCase());
     let user = Object.values(db.users).find(u => u.provider === 'google' && u.googleEmail === email);
     if (!user) {
-      const key = 'g_' + email;
+      const key = googleUsername(email);
       user = db.users[key] = { username: key, email, googleEmail: email, name: info.name || email, role: 'user', provider: 'google', balance: 0, emailVerified: true };
       notifyChannel(userNotif(user, 'Google'));
     }
@@ -846,6 +860,15 @@ app.patch('/api/me/avatar', auth, (req, res) => {
 
 /* ---------- Edit profil: nama, username, email, password ---------- */
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+/* Username akun Google: bagian depan email + "_g", contoh dams@gmail.com jadi dams_g.
+   Jika sudah dipakai, ditambah angka: dams2_g. Hanya huruf kecil, angka, titik, underscore (maks 20). */
+function googleUsername(email) {
+  let base = String(email || '').split('@')[0].toLowerCase().replace(/[^a-z0-9_.]/g, '_').slice(0, 16) || 'user';
+  let name = base + '_g';
+  for (let n = 2; db.users[name]; n++) name = base.slice(0, 18 - String(n).length) + n + '_g';
+  return name;
+}
 
 function renameUser(oldName, newName) {
   const u = db.users[oldName];

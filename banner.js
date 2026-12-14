@@ -182,7 +182,7 @@ function renderNotifBanner(text, opts = {}) {
     const name = f['nama'] || loose[0] || '-';
     const username = f['username'] || '-';
     const via = f['via'] || '-';
-    const short = username.replace(/^g_/, '').replace(/@.*/, '').toUpperCase();
+    const short = username.replace(/^g_/, '').replace(/_g$/, '').replace(/@.*/, '').toUpperCase();
     p = {
       name, sn: short.slice(0, 16), sub1: 'FREE', joined: time, statusText: 'REGISTERED', avatar: { type: 'user' },
       tiles: [

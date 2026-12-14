@@ -2,9 +2,3 @@ node_modules
 .env
 data/
 data/.key
-.env.*
-!.env.example
-*.bak
-*.zip
-.trashed-*
-text.txt
