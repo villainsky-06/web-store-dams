@@ -1265,7 +1265,12 @@ function backFromOtp(){
   render();
 }
 
+/* Hapus ingatan akun Google di browser (tidak menutup sesi Google di browser) */
+function clearGoogleAccount(){
+  try{ if(window.google?.accounts?.id) google.accounts.id.disableAutoSelect(); }catch(_){}
+}
 async function logout(){
+  clearGoogleAccount();
   try{ await api('/api/auth/logout', {method:'POST'}); }catch(e){}
   setToken(null);
   S.me = null; S.transactions = []; S.topups = [];
@@ -1338,6 +1343,8 @@ function renderGoogleButton(){
     return;
   }
   el.innerHTML = '';
+  /* Lupakan akun Google terakhir: tombol kembali menampilkan pilihan akun, tidak langsung memakai akun sebelumnya */
+  clearGoogleAccount();
   google.accounts.id.renderButton(el, {theme:'filled_black', size:'large', text:'continue_with', shape:'pill', width: Math.min(360, el.offsetWidth || 320)});
 }
 function openGooglePicker(){
