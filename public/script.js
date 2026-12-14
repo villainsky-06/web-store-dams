@@ -293,7 +293,7 @@ function leavePage(){
   const app = $('#app');
   const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   if(!window.gsap || reduce || !app.firstElementChild) return Promise.resolve();
-  return new Promise(res => gsap.to(app, {opacity:0, y:-8, duration:.18, ease:'power1.in', onComplete:res}));
+  return new Promise(res => gsap.to(app, {opacity:0, y:-6, duration:.1, ease:'power1.in', onComplete:res}));
 }
 /* Slider Produk Populer: bergerak pelan kanan ke kiri, tapi bisa di-scroll / digeser user (sentuh, mouse drag, trackpad) */
 let mqRaf = 0;
@@ -367,16 +367,17 @@ async function go(r, p = null, opts = {}){
   } else {
     route = r; param = p;
   }
-  moveDock(dockEl(dockKey(route)));  /* lingkaran langsung bergerak ke menu yang ditekan */
-  try{
-    if((route === 'kelola' || route === 'dashboard') && isAdmin()) await loadAdmin();
-  }catch(e){ toast(e.message); }
   if(route === 'pay') window.__proof = null;
   if(route === 'detail') selVariant = null;
   if(route !== 'detail'){ buyChoice = 'saldo'; rentQtyVal = 1; }
+  /* Halaman dan lingkaran dok berubah di satu render yang sama (tidak menunggu data admin) */
   await leavePage();
   render({anim:true});
   if(!opts.silentScroll) scrollTop();
+  /* Data admin dimuat di belakang layar, lalu halaman diperbarui jika user masih di halaman yang sama */
+  if((route === 'kelola' || route === 'dashboard') && isAdmin()){
+    loadAdmin().then(() => { if(route === r) render({anim:false}); }).catch(e => toast(e.message));
+  }
 }
 
 /* ============ RENDER ============ */

@@ -409,9 +409,9 @@ img.proof.zoom{max-height:80vh;cursor:zoom-out}
 .bottomnav.admin-dock .nav-item .ic{width:18px;height:18px}
 .dock-ind{position:absolute;left:0;top:0;width:66px;height:66px;border-radius:50%;pointer-events:none;z-index:0;opacity:0;
   background:linear-gradient(135deg,var(--neon),var(--neon2));border:4px solid var(--bg);box-shadow:var(--glow-lg);
-  transition:transform .55s cubic-bezier(.22,1,.36,1),opacity .3s ease;will-change:transform}
+  transition:transform .38s cubic-bezier(.2,.8,.2,1),opacity .2s ease;will-change:transform}
 @media(min-width:600px){.dock-ind{width:74px;height:74px}}
-.bottomnav .nav-item{transition:color .3s,transform .5s cubic-bezier(.22,1,.36,1)}
+.bottomnav .nav-item{transition:color .2s,transform .38s cubic-bezier(.2,.8,.2,1)}
 .bottomnav .nav-item.on{color:#001018;text-shadow:none;background:none;transform:translateY(-12px)}
 .bottomnav .nav-item.on .ic{transform:none}
 
