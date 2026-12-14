@@ -733,12 +733,30 @@ app.post('/api/auth/resend', rateLimit({ windowMs: 15 * 60e3, max: 10, name: 're
 /* Login Google: credential (ID token) dicek ke server Google, lalu dibuat sesi */
 app.post('/api/auth/google', rateLimit({ windowMs: 15 * 60e3, max: 30, name: 'google' }), async (req, res) => {
   const credential = String(req.body.credential || '');
-  if (!credential) return res.status(400).json({ error: 'Credential Google kosong' });
+  const accessToken = String(req.body.accessToken || '');
+  if (!credential && !accessToken) return res.status(400).json({ error: 'Credential Google kosong' });
   try {
-    const r = await fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(credential));
-    const info = await r.json();
-    if (!r.ok || info.aud !== env.GOOGLE_CLIENT_ID || !info.email || info.email_verified !== 'true') {
-      return res.status(401).json({ error: 'Verifikasi Google gagal' });
+    let info;
+    if (credential) {
+      /* Jalur lama: id_token dari tombol Google Identity */
+      const r = await fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(credential));
+      info = await r.json();
+      if (!r.ok || info.aud !== env.GOOGLE_CLIENT_ID || !info.email || info.email_verified !== 'true') {
+        return res.status(401).json({ error: 'Verifikasi Google gagal' });
+      }
+    } else {
+      /* Jalur baru: access token dari Token Client (pilih akun setiap kali) */
+      const tr = await fetch('https://oauth2.googleapis.com/tokeninfo?access_token=' + encodeURIComponent(accessToken));
+      const t = await tr.json();
+      if (!tr.ok || (t.aud !== env.GOOGLE_CLIENT_ID && t.azp !== env.GOOGLE_CLIENT_ID) || !String(t.scope || '').includes('email')) {
+        return res.status(401).json({ error: 'Verifikasi Google gagal' });
+      }
+      const ur = await fetch('https://openidconnect.googleapis.com/v1/userinfo', { headers: { Authorization: 'Bearer ' + accessToken } });
+      if (!ur.ok) return res.status(401).json({ error: 'Verifikasi Google gagal' });
+      info = await ur.json();
+      if (!info.email || (info.email_verified !== true && info.email_verified !== 'true')) {
+        return res.status(401).json({ error: 'Email Google belum terverifikasi' });
+      }
     }
     const email = info.email.toLowerCase();
     const adminEmails = (env.ADMIN_EMAILS || '').split(',').map(s => s.trim().toLowerCase());
