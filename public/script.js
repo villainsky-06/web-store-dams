@@ -48,7 +48,8 @@ const GOOGLE_G = `<svg class="g-logo" viewBox="0 0 48 48" aria-hidden="true"><pa
 /* ============ STATE ============ */
 let token = localStorage.getItem('dams_token');
 const S = { config:{storeName:'DAMSSTORE', socials:{}, googleClientId:''}, me:null, categories:[], products:[], transactions:[], topups:[] };
-let adminProducts = [], adminTrx = [], adminTopups = [];
+let adminProducts = [], adminTrx = [], adminTopups = [], adminLoaded = false;
+let navTok = 0;   /* nomor navigasi: kalau menu ditekan berulang, hanya yang terakhir yang dirender */
 let payChoice = null, selVariant = null, buyChoice = 'saldo';
 let panelDraft = {u:'', p:''};
 let rentQtyVal = 1;
@@ -213,6 +214,11 @@ async function loadAdmin(){
   adminProducts = p.products;
   adminTrx = t.transactions;
   adminTopups = tp.topups;
+  adminLoaded = true;
+}
+/* Tanda ringan isi data admin, untuk tahu apakah halaman perlu digambar ulang setelah data segar tiba */
+function adminSig(){
+  return JSON.stringify([adminProducts.map(p => ({...p, img: p.img ? p.img.length : 0})), adminTrx, adminTopups]);
 }
 async function reload(){
   await refresh();
@@ -228,10 +234,19 @@ function initSmooth(){
   if(window.gsap){ gsap.ticker.add(t => lenis.raf(t * 1000)); gsap.ticker.lagSmoothing(0); }
   else { const loop = t => { lenis.raf(t); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
 }
+/* Loncat ke atas seketika saat halaman sedang transparan (tidak terlihat), supaya tidak ada gerakan scroll saat isi berganti */
+function jumpTop(){ if(lenis) lenis.scrollTo(0, {immediate:true, force:true}); else window.scrollTo(0, 0); }
+function fadeInPage(){
+  const app = $('#app');
+  const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if(!window.gsap || reduce) return;
+  gsap.killTweensOf(app);
+  gsap.fromTo(app, {opacity:0, y:6}, {opacity:1, y:0, duration:.3, ease:'power2.out', clearProps:'opacity,transform'});
+}
 function scrollTop(){ lenis ? lenis.scrollTo(0, {duration:.8}) : window.scrollTo({top:0, behavior:'smooth'}); }
 function enterItems(sel){
   if(!window.gsap) return;
-  gsap.fromTo(sel, {y:28, opacity:0, scale:.98}, {y:0, opacity:1, scale:1, duration:.7, stagger:.06, ease:'power3.out', clearProps:'transform,opacity,scale'});
+  gsap.fromTo(sel, {y:12, opacity:0}, {y:0, opacity:1, duration:.4, stagger:{amount:.25}, ease:'power2.out', clearProps:'transform,opacity'});
 }
 /* Bintang acak di latar splash: posisi, ukuran, dan kecepatan kedip berbeda-beda */
 function buildStars(el, n){
@@ -293,7 +308,8 @@ function leavePage(){
   const app = $('#app');
   const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   if(!window.gsap || reduce || !app.firstElementChild) return Promise.resolve();
-  return new Promise(res => gsap.to(app, {opacity:0, y:-6, duration:.1, ease:'power1.in', onComplete:res}));
+  gsap.killTweensOf(app);
+  return new Promise(res => gsap.to(app, {opacity:0, duration:.14, ease:'power1.in', onComplete:res}));
 }
 /* Slider Produk Populer: bergerak pelan kanan ke kiri, tapi bisa di-scroll / digeser user (sentuh, mouse drag, trackpad) */
 let mqRaf = 0;
@@ -361,6 +377,7 @@ function canAccess(r){
   return true;
 }
 async function go(r, p = null, opts = {}){
+  const tok = ++navTok;
   if(!canAccess(r)){
     if(!S.me){ pending = {r, p}; authMode = 'login'; authErr = ''; route = 'login'; param = null; }
     else { toast('Halaman ini khusus admin'); route = 'home'; param = null; }
@@ -370,13 +387,30 @@ async function go(r, p = null, opts = {}){
   if(route === 'pay') window.__proof = null;
   if(route === 'detail') selVariant = null;
   if(route !== 'detail'){ buyChoice = 'saldo'; rentQtyVal = 1; }
-  /* Halaman dan lingkaran dok berubah di satu render yang sama (tidak menunggu data admin) */
+  /* Data admin dimuat di belakang layar, tidak menahan perpindahan halaman */
+  const adminPage = (route === 'kelola' || route === 'dashboard') && isAdmin();
+  const hadData = adminLoaded;
+  const sigBefore = adminPage && hadData ? adminSig() : '';
+  const fresh = adminPage ? loadAdmin().then(() => true, e => { toast(e.message); return false; }) : null;
   await leavePage();
+  if(tok !== navTok) return;   /* ada navigasi yang lebih baru */
+  if(!opts.silentScroll) jumpTop();
   render({anim:true});
-  if(!opts.silentScroll) scrollTop();
-  /* Data admin dimuat di belakang layar, lalu halaman diperbarui jika user masih di halaman yang sama */
-  if((route === 'kelola' || route === 'dashboard') && isAdmin()){
-    loadAdmin().then(() => { if(route === r) render({anim:false}); }).catch(e => toast(e.message));
+  fadeInPage();
+  if(fresh){
+    const loadedAtRender = adminLoaded;
+    const ok = await fresh;
+    if(tok !== navTok) return;
+    if(!ok){
+      if(!loadedAtRender) $('#app').innerHTML = '<div class="empty glass">Gagal memuat data. Ketuk menu ini sekali lagi untuk mencoba lagi.</div>';
+      return;
+    }
+    if(!loadedAtRender) render({anim:true});               /* ganti tampilan "Memuat data" */
+    else if(hadData && adminSig() !== sigBefore){          /* data berubah: segarkan diam-diam */
+      const ae = document.activeElement;
+      const typing = ae && ae !== document.body && ae.closest && ae.closest('#app') && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName);
+      if(!typing) render();
+    }
   }
 }
 
@@ -459,7 +493,8 @@ function render(opts = {}){
     profile:viewProfile, edit:viewEdit, topup:viewTopup, pay:viewPay, dashboard:viewDashboard, kelola:viewKelola};
   const app = $('#app');
   if(bannerVideo && bannerVideo.parentNode) bannerVideo.remove();   /* dilepas sebentar lalu dipasang lagi di tick yang sama, jadi tidak berhenti */
-  app.innerHTML = (views[route] || viewHome)() + (['home','produk','riwayat','topup','pay','profile','edit','detail'].includes(route) ? footerHTML() : '');
+  const adminWait = (route === 'kelola' || route === 'dashboard') && isAdmin() && !adminLoaded;
+  app.innerHTML = (adminWait ? '<div class="empty glass" data-anim>Memuat data…</div>' : (views[route] || viewHome)()) + (['home','produk','riwayat','topup','pay','profile','edit','detail'].includes(route) ? footerHTML() : '');
   app.style.opacity = ''; app.style.transform = '';
   if(route === 'home') scheduleHeroFx();
   mountBannerVideo();
@@ -483,7 +518,7 @@ function renderHeader(){
 }
 
 /* Dock: semua item sama besar. Lingkaran penanda bergeser halus ke item yang aktif. */
-function dockKey(r){ return ({detail:'produk', edit:'profile', pay:'topup'})[r] || r; }
+function dockKey(r){ return ({detail:'produk', edit:'profile', pay:'topup', login:'profile'})[r] || r; }
 function dockEl(key){ return key ? document.querySelector(`#dockItems [data-go="${key}"]`) : null; }
 let dockReady = false;
 function moveDock(el){
@@ -506,11 +541,21 @@ function moveDock(el){
   }
   ind.style.opacity = '1';
 }
+let dockSig = '';
+/* Ubah penanda aktif tanpa membangun ulang dock, supaya lingkaran dan icon bergerak mulus bersamaan */
+function syncDock(){
+  const key = dockKey(route);
+  document.querySelectorAll('#dockItems .nav-item').forEach(b => b.classList.toggle('on', b.dataset.go === key));
+  moveDock(dockEl(key));
+}
 function renderNav(){
   renderHeader();
   const slot = (k, i, l) => `<button class="nav-item ${dockKey(route) === k ? 'on' : ''}" data-go="${k}">${ic(i)}<span>${l}</span></button>`;
   const admin = isAdmin();
   $('#bottomnav').classList.toggle('admin-dock', admin);
+  const sig = (admin ? 'a' : 'u') + (S.me ? 'in' : 'out');
+  if(sig === dockSig && $('#dockItems').children.length){ syncDock(); return; }
+  dockSig = sig;
   $('#dockItems').innerHTML = admin
     ? slot('home', 'home', 'Home') + slot('produk', 'store', 'Produk') + slot('riwayat', 'receipt', 'Riwayat') +
       slot('dashboard', 'dashboard', 'Dashboard') + slot('topup', 'wallet', 'Topup') +
