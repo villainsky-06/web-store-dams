@@ -131,14 +131,33 @@ async function tgSend(chatId, text) {
 const notifyOwner = text => tgSend(env.TELEGRAM_OWNER_ID, text);
 /* Notif kanal (user baru, produk baru, transaksi) dikirim sebagai foto banner 16:9 dengan teks sebagai caption.
    Jika render atau kirim foto gagal, otomatis kembali ke pesan teks biasa. */
-const notifyChannel = text => {
+/* opts.img = gambar produk (data URL atau link http/https) untuk avatar bulat pada banner transaksi */
+async function imgToDataUrl(src) {
+  src = String(src || '');
+  if (/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(src)) return src;
+  if (!/^https?:\/\//i.test(src)) return null;
+  try {
+    const r = await fetch(src, { signal: AbortSignal.timeout(6000) });
+    if (!r.ok) return null;
+    const type = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!/^image\/(png|jpe?g|webp|gif)$/.test(type)) return null;
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length > 5 * 1024 * 1024) return null;
+    return `data:${type};base64,${buf.toString('base64')}`;
+  } catch (e) { return null; }
+}
+const notifyChannel = async (text, opts = {}) => {
   const chat = env.TELEGRAM_CHANNEL_ID;
-  if (!chat || !env.TELEGRAM_BOT_TOKEN) return Promise.resolve(false);
+  if (!chat || !env.TELEGRAM_BOT_TOKEN) return false;
   let png = null;
-  try { png = renderNotifBanner(text); } catch (e) { console.error('[banner] gagal render:', e.message); }
+  try {
+    const img = opts.img ? await imgToDataUrl(opts.img) : null;
+    png = renderNotifBanner(text, { img });
+  } catch (e) { console.error('[banner] gagal render:', e.message); }
   if (!png || String(text).length > 1000) return tgSend(chat, text);
   return tgSendPhoto(chat, png, text).catch(e => { console.error('[bot] kirim foto gagal:', e.message); return tgSend(chat, text); });
 };
+const productImg = p => (p && p.img) || null;
 async function tgSendPhoto(chatId, png, caption) {
   const form = new FormData();
   form.append('chat_id', String(chatId));
@@ -1094,7 +1113,8 @@ async function provisionPanel(trxId) {
     trx.deliveryText = `Panel kamu sudah dibuat.\nLogin: ${r.login}\nUsername: ${trx.panelUser}\nPassword: ${pass}\nNama server: ${r.serverName}\nID server: ${r.serverId}`;
     saveDb();
     notifyChannel(
-      `<b>TRANSAKSI SUKSES</b>\nStore: ${esc(STORE_NAME)}\nProduk: ${esc(trx.name)}\nHarga: ${rp(trx.price)}\nStatus: Panel dibuat otomatis\nID: ${esc(trx.id)}`
+      `<b>TRANSAKSI SUKSES</b>\nStore: ${esc(STORE_NAME)}\nProduk: ${esc(trx.name)}\nHarga: ${rp(trx.price)}\nStatus: Panel dibuat otomatis\nID: ${esc(trx.id)}`,
+      { img: productImg(product) }
     );
   } catch (e) {
     console.error('[panel]', trx.id, e.message);
@@ -1259,7 +1279,7 @@ app.post('/api/purchase', auth, async (req, res) => {
     if (!info) {
       notifyOwner(`<b>SEWA BARU, KIRIM AKSES</b>\nProduk: ${esc(itemName)}\nPembeli: ${esc(user.name)} (@${esc(user.username)})\nLama: ${rentQty} ${esc(srent.rentUnit)}\nID: ${esc(srent.id)}\nKirim akses lewat menu Pesanan Menunggu Pengiriman di Dashboard.`);
     }
-    notifyChannel(`<b>TRANSAKSI SUKSES</b>\nStore: ${esc(STORE_NAME)}\nProduk: ${esc(itemName)}\nHarga: ${rp(price)}\nStatus: Sewa ${rentQty} ${esc(srent.rentUnit)}\nID: ${esc(srent.id)}`);
+    notifyChannel(`<b>TRANSAKSI SUKSES</b>\nStore: ${esc(STORE_NAME)}\nProduk: ${esc(itemName)}\nHarga: ${rp(price)}\nStatus: Sewa ${rentQty} ${esc(srent.rentUnit)}\nID: ${esc(srent.id)}`, { img: productImg(product) });
     return res.json({ transaction: publicTrx(srent), balance: user.balance });
   }
 
@@ -1301,7 +1321,8 @@ app.post('/api/purchase', auth, async (req, res) => {
     `Produk: ${esc(itemName)}\n` +
     `Harga: ${rp(price)}\n` +
     `Status: ${delivered ? 'Terkirim otomatis' : 'Menunggu pengiriman admin'}\n` +
-    `ID: ${esc(trx.id)}`
+    `ID: ${esc(trx.id)}`,
+    { img: productImg(product) }
   );
 
   res.json({ transaction: trx, balance: user.balance });
@@ -1627,7 +1648,7 @@ app.post('/api/admin/transactions/:id/approve', auth, adminOnly, (req, res) => {
     t.deliveryText = info;
     t.status = info ? 'Berhasil' : 'Menunggu admin';
     saveDb();
-    notifyChannel(`<b>TRANSAKSI SUKSES</b>\nStore: ${esc(STORE_NAME)}\nProduk: ${esc(t.name)}\nMetode: ${esc(methodLabel(t.method))}\nHarga: ${rp(t.price)}\nStatus: Sewa ${t.rentQty} ${esc(t.rentUnit)}\nID: ${esc(t.id)}`);
+    notifyChannel(`<b>TRANSAKSI SUKSES</b>\nStore: ${esc(STORE_NAME)}\nProduk: ${esc(t.name)}\nMetode: ${esc(methodLabel(t.method))}\nHarga: ${rp(t.price)}\nStatus: Sewa ${t.rentQty} ${esc(t.rentUnit)}\nID: ${esc(t.id)}`, { img: productImg(db.products.find(p => p.id === t.productId)) });
     if (!info) notifyOwner(`<b>SEWA SUDAH DIBAYAR, KIRIM AKSES</b>\nProduk: ${esc(t.name)}\nID: ${esc(t.id)}\nKirim akses lewat menu Pesanan Menunggu Pengiriman di Dashboard.`);
     return res.json({ ok: true });
   }
@@ -1653,7 +1674,8 @@ app.post('/api/admin/transactions/:id/approve', auth, adminOnly, (req, res) => {
     `Metode: ${esc(methodLabel(t.method))}\n` +
     `Harga: ${rp(t.price)}\n` +
     `Status: ${delivered ? 'Terkirim otomatis' : 'Menunggu pengiriman admin'}\n` +
-    `ID: ${esc(t.id)}`
+    `ID: ${esc(t.id)}`,
+    { img: productImg(db.products.find(p => p.id === t.productId)) }
   );
   if (!delivered) {
     notifyOwner(

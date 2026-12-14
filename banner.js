@@ -104,8 +104,19 @@ function buildSvg(kind, p) {
   /* Kartu profil */
   s += box(30, 116, 1220, 162, C.white);
   s += `<circle cx="124" cy="199" r="74" fill="${INK}"/><circle cx="120" cy="195" r="72" fill="${C.yellow}" stroke="${INK}" stroke-width="4"/>
-  <circle cx="120" cy="195" r="58" fill="${C.lavender}" stroke="${INK}" stroke-width="3"/>
-  ${txt(120, 215, initial, 58, 700, INK, 'middle')}
+  <circle cx="120" cy="195" r="58" fill="${p.avatar && p.avatar.type === 'img' ? C.white : C.lavender}"/>
+  <clipPath id="avClip"><circle cx="120" cy="195" r="58"/></clipPath>`;
+  if (p.avatar && p.avatar.type === 'img') {
+    /* Gambar produk, dipotong bulat dan diisi penuh */
+    s += `<image href="${svgEsc(p.avatar.href)}" x="62" y="137" width="116" height="116" preserveAspectRatio="xMidYMid slice" clip-path="url(#avClip)"/>`;
+  } else if (p.avatar && p.avatar.type === 'user') {
+    /* Icon user: kepala dan bahu */
+    s += `<g clip-path="url(#avClip)"><circle cx="120" cy="176" r="21" fill="${C.white}" stroke="${INK}" stroke-width="4"/>
+    <path d="M76 262 C76 222 98 206 120 206 C142 206 164 222 164 262 Z" fill="${C.white}" stroke="${INK}" stroke-width="4" stroke-linejoin="round"/></g>`;
+  } else {
+    s += txt(120, 215, initial, 58, 700, INK, 'middle');
+  }
+  s += `<circle cx="120" cy="195" r="58" fill="none" stroke="${INK}" stroke-width="3"/>
   <circle cx="172" cy="246" r="15" fill="${C.mint}" stroke="${INK}" stroke-width="3"/>`;
   const nameTxt = p.name || '-';
   s += txt(220, 190, clip(nameTxt, 26), fit(nameTxt, 600, 46), 700);
@@ -161,7 +172,7 @@ function buildSvg(kind, p) {
 }
 
 /* Render banner PNG dari teks notifikasi. Mengembalikan null jika bukan notif yang didukung. */
-function renderNotifBanner(text) {
+function renderNotifBanner(text, opts = {}) {
   const { Resvg } = require('@resvg/resvg-js');
   const { kind, fields: f, loose } = parseNotif(text);
   if (!kind) return null;
@@ -173,7 +184,7 @@ function renderNotifBanner(text) {
     const via = f['via'] || '-';
     const short = username.replace(/^g_/, '').replace(/@.*/, '').toUpperCase();
     p = {
-      name, sn: short.slice(0, 16), sub1: 'FREE', joined: time, statusText: 'REGISTERED',
+      name, sn: short.slice(0, 16), sub1: 'FREE', joined: time, statusText: 'REGISTERED', avatar: { type: 'user' },
       tiles: [
         { label: 'REGISTRATION CODE', value: short.slice(0, 16) || '-', sub: 'YOUR UNIQUE CODE' },
         { label: 'ACCOUNT TYPE', value: 'FREE', sub: 'STANDARD MEMBER' },
@@ -207,6 +218,7 @@ function renderNotifBanner(text) {
     const method = f['metode'] || 'Saldo';
     p = {
       name: product, sn: id.slice(0, 16), sub1: 'PAID', joined: time, statusText: 'BERHASIL',
+      avatar: /^data:image\/(png|jpe?g|webp|gif);base64,/i.test(String(opts.img || '')) ? { type: 'img', href: opts.img } : null,
       tiles: [
         { label: 'AMOUNT', value: price, sub: 'TOTAL BAYAR' },
         { label: 'PRODUCT', value: product, sub: 'PRODUK DIBELI' },
