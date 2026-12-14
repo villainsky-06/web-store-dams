@@ -1400,6 +1400,23 @@ app.post('/api/admin/categories', auth, adminOnly, (req, res) => {
   res.json({ categories: db.categories });
 });
 
+/* Ubah urutan kategori (hasil geser di panel admin). Urutan ini dipakai juga di katalog toko. */
+app.put('/api/admin/categories/order', auth, adminOnly, (req, res) => {
+  const order = req.body && req.body.order;
+  if (!Array.isArray(order) || order.length > 200) return res.status(400).json({ error: 'Urutan kategori tidak valid' });
+  const known = new Set(db.categories);
+  const next = [];
+  for (const n of order) {
+    const name = String(n);
+    if (known.has(name) && !next.includes(name)) next.push(name);
+  }
+  /* Kategori yang tidak ikut terkirim tetap dipertahankan di belakang */
+  for (const c of db.categories) if (!next.includes(c)) next.push(c);
+  db.categories = next;
+  saveDb();
+  res.json({ categories: db.categories });
+});
+
 app.delete('/api/admin/categories/:name', auth, adminOnly, (req, res) => {
   const name = req.params.name;
   if (!db.categories.includes(name)) return res.status(404).json({ error: 'Kategori tidak ditemukan' });
