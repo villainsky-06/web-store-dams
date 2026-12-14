@@ -8,6 +8,7 @@ const path = require('path');
 const env = process.env;
 const PORT = Number(env.PORT) || 3000;
 const multer = require('multer');
+const { renderNotifBanner } = require('./banner.js');
 const STORE_NAME = env.STORE_NAME || 'DAMSSTORE';
 const DB_FILE = path.join(__dirname, 'data', 'db.json');
 const AVATAR_MAX_CHARS = 400000; /* ±300 KB setelah base64 */
@@ -128,7 +129,25 @@ async function tgSend(chatId, text) {
   }
 }
 const notifyOwner = text => tgSend(env.TELEGRAM_OWNER_ID, text);
-const notifyChannel = text => tgSend(env.TELEGRAM_CHANNEL_ID, text);
+/* Notif kanal (user baru, produk baru, transaksi) dikirim sebagai foto banner 16:9 dengan teks sebagai caption.
+   Jika render atau kirim foto gagal, otomatis kembali ke pesan teks biasa. */
+const notifyChannel = text => {
+  const chat = env.TELEGRAM_CHANNEL_ID;
+  if (!chat || !env.TELEGRAM_BOT_TOKEN) return Promise.resolve(false);
+  let png = null;
+  try { png = renderNotifBanner(text); } catch (e) { console.error('[banner] gagal render:', e.message); }
+  if (!png || String(text).length > 1000) return tgSend(chat, text);
+  return tgSendPhoto(chat, png, text).catch(e => { console.error('[bot] kirim foto gagal:', e.message); return tgSend(chat, text); });
+};
+async function tgSendPhoto(chatId, png, caption) {
+  const form = new FormData();
+  form.append('chat_id', String(chatId));
+  form.append('caption', caption);
+  form.append('parse_mode', 'HTML');
+  form.append('photo', new Blob([png], { type: 'image/png' }), 'banner.png');
+  await tgCall('sendPhoto', form);
+  return true;
+}
 
 /* ================= MELDAPAY ================= */
 /* Endpoint, nama field, dan header bisa disesuaikan lewat .env sesuai dokumentasi Meldapay. */
