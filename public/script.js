@@ -14,6 +14,7 @@ const ICONS = {
   sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon:'<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
   trash:'<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
+  grip:'<circle cx="9" cy="6" r="1.6" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1.6" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1.6" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1.6" fill="currentColor" stroke="none"/>',
   logout:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   back:'<path d="M19 12H5M12 19l-7-7 7-7"/>',
   cart:'<circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6"/>',
@@ -1111,6 +1112,7 @@ function viewKelola(){
       <div class="muted small">Berlaku untuk pembelian baru. Pesanan yang sudah ada tetap memakai batas saat dibeli.</div>
     </form>
     <h3 class="sub" data-anim>Kategori (${cats.length})</h3>
+    ${cats.length > 1 ? '<p class="muted small" data-anim>Tahan ikon titik-titik di kiri, lalu geser naik atau turun untuk mengubah urutan. Urutan ini juga dipakai di katalog toko.</p>' : ''}
     <form id="catForm" class="glass inline" data-anim style="padding:14px;margin-top:8px">
       <div class="row-in">
         <input name="name" maxlength="30" placeholder="Nama kategori baru" required>
@@ -1119,8 +1121,9 @@ function viewKelola(){
     </form>
     <div class="glass catlist" data-anim>
       ${cats.length ? cats.map(c => `
-        <div class="catrow">
-          <span><b>${esc(c)}</b> <small class="muted">· ${countOf(c)} produk</small></span>
+        <div class="catrow" data-c="${esc(c)}">
+          <span class="cat-grip" role="button" aria-label="Geser untuk mengubah urutan ${esc(c)}" title="Tahan lalu geser untuk mengubah urutan">${ic('grip')}</span>
+          <span class="catname"><b>${esc(c)}</b> <small class="muted">· ${countOf(c)} produk</small></span>
           <button class="icon-btn danger" data-act="catdel" data-c="${esc(c)}" title="Hapus kategori">${ic('trash')}</button>
         </div>`).join('') : '<div class="muted small">Belum ada kategori.</div>'}
     </div>
@@ -1869,6 +1872,64 @@ document.addEventListener('input', e => {
 });
 
 /* ============ INIT ============ */
+/* Geser urutan kategori seperti playlist: tahan ikon titik-titik, lalu geser naik/turun */
+(function initCatDrag(){
+  let d = null;
+  const rowsOf = list => [...list.querySelectorAll('.catrow')];
+  function place(){
+    const row = d.row, h = row.offsetHeight;
+    row.style.transform = '';
+    const want = d.y - d.grab;           /* posisi atas baris yang diinginkan (viewport) */
+    const center = want + h / 2;
+    let sib;
+    while((sib = row.previousElementSibling) && sib.classList.contains('catrow') &&
+          center < sib.getBoundingClientRect().top + sib.offsetHeight / 2) row.parentElement.insertBefore(row, sib);
+    while((sib = row.nextElementSibling) && sib.classList.contains('catrow') &&
+          center > sib.getBoundingClientRect().top + sib.offsetHeight / 2) row.parentElement.insertBefore(sib, row);
+    row.style.transform = `translateY(${want - row.getBoundingClientRect().top}px)`;
+  }
+  function tick(){
+    if(!d) return;
+    /* Gulir otomatis kalau baris diseret dekat tepi layar */
+    const edge = 90, vh = window.innerHeight;
+    if(d.y < edge) window.scrollBy(0, -Math.ceil((edge - d.y) / 6));
+    else if(d.y > vh - edge) window.scrollBy(0, Math.ceil((d.y - (vh - edge)) / 6));
+    place();
+    d.raf = requestAnimationFrame(tick);
+  }
+  document.addEventListener('pointerdown', e => {
+    const grip = e.target.closest && e.target.closest('.cat-grip');
+    if(!grip || d || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const row = grip.closest('.catrow'), list = row.parentElement;
+    e.preventDefault();
+    d = { row, list, id: e.pointerId, y: e.clientY, grab: e.clientY - row.getBoundingClientRect().top,
+          before: rowsOf(list).map(r => r.dataset.c).join('\n'), raf: 0 };
+    row.classList.add('dragging'); list.classList.add('sorting');
+    try{ grip.setPointerCapture(e.pointerId); }catch(_){}
+    d.raf = requestAnimationFrame(tick);
+  });
+  document.addEventListener('pointermove', e => {
+    if(d && e.pointerId === d.id){ d.y = e.clientY; e.preventDefault(); }
+  }, {passive:false});
+  async function finish(e){
+    if(!d || e.pointerId !== d.id) return;
+    const cur = d; d = null;
+    cancelAnimationFrame(cur.raf);
+    cur.row.style.transform = '';
+    cur.row.classList.remove('dragging'); cur.list.classList.remove('sorting');
+    const order = rowsOf(cur.list).map(r => r.dataset.c);
+    if(order.join('\n') === cur.before) return;
+    try{
+      await api('/api/admin/categories/order', {method:'PUT', body:{order}});
+      toast('Urutan kategori disimpan');
+    }catch(err){ toast(err.message || 'Gagal menyimpan urutan'); }
+    await reload();
+  }
+  document.addEventListener('pointerup', finish);
+  document.addEventListener('pointercancel', finish);
+  document.addEventListener('contextmenu', e => { if(e.target.closest && e.target.closest('.cat-grip')) e.preventDefault(); });
+})();
+
 (async function init(){
   initSmooth();
   const params = new URLSearchParams(location.search);
