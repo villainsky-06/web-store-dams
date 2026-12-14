@@ -455,3 +455,6 @@ img.proof.zoom{max-height:80vh;cursor:zoom-out}
 .pick-row input:focus{border-color:var(--neon);box-shadow:0 0 0 2px rgba(0,229,255,.15)}
 .pick-ext{font-family:monospace;color:var(--neon);flex:none}
 .pick-size{flex:none}
+
+.backupbox .row-in{display:flex;gap:8px;flex-wrap:wrap}
+.backupbox .row-in .btn{flex:none;height:44px}

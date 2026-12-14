@@ -961,6 +961,14 @@ function viewDashboard(){
         </div>
       </div>`).join('') : `<div class="empty glass" data-anim>Tidak ada topup yang menunggu</div>`}
 
+    <section class="glass backupbox" data-anim>
+      <div><b>Backup data</b><div class="muted small">Unduh db.json, file produk, kunci .key, dan .env dalam satu zip. Isinya berisi rahasia, jadi simpan di tempat aman.</div></div>
+      <form id="backupForm" class="row-in" style="margin-top:10px;align-items:flex-end">
+        <label class="field" style="flex:1">Password admin (konfirmasi)<input type="password" name="password" required autocomplete="current-password"></label>
+        <button class="btn small" type="submit" name="mode" value="download">${ic('download')} Unduh</button>
+        <button class="btn ghost small" type="submit" name="mode" value="telegram">Kirim ke Telegram</button>
+      </form>
+    </section>
     <section class="glass restorebox" data-anim>
       <div><b>Pulihkan dari backup</b><div class="muted small">Upload file db.json lama. Database sekarang disimpan dulu sebagai cadangan di server. Setelah berhasil, login ulang memakai akun dari backup. File produk (APK, script) perlu diupload ulang.</div></div>
       <label class="btn ghost small upl">${ic('image')} Pilih db.json<input type="file" accept=".json,application/json" data-restore hidden></label>
@@ -1795,6 +1803,19 @@ document.addEventListener('submit', async e => {
       await api('/api/admin/products/' + f.dataset.rename + '/files/' + f.dataset.f, {method:'PATCH', body:{name: fd.name}});
       toast('Nama file diubah');
       return reload();
+    }
+    if(f.id === 'backupForm'){
+      if(e.submitter && e.submitter.value === 'telegram'){
+        const t = await api('/api/admin/backup/telegram', {method:'POST', body:{password: fd.password}});
+        f.reset();
+        return toast(t.message);
+      }
+      const r = await api('/api/admin/backup', {method:'POST', body:{password: fd.password}});
+      const link = document.createElement('a');
+      link.href = r.url; link.download = '';
+      document.body.appendChild(link); link.click(); link.remove();
+      f.reset();
+      return toast('Backup mulai diunduh');
     }
     if(f.id === 'dlSettingsForm'){
       await api('/api/admin/settings/downloads', {method:'PATCH', body:{max: fd.max, days: fd.days}});
