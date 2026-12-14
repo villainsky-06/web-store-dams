@@ -962,11 +962,18 @@ function viewDashboard(){
       </div>`).join('') : `<div class="empty glass" data-anim>Tidak ada topup yang menunggu</div>`}
 
     <section class="glass backupbox" data-anim>
-      <div><b>Backup data</b><div class="muted small">Unduh db.json, file produk, kunci .key, dan .env dalam satu zip. Isinya berisi rahasia, jadi simpan di tempat aman.</div></div>
-      <form id="backupForm" class="row-in" style="margin-top:10px;align-items:flex-end">
-        <label class="field" style="flex:1">Password admin (konfirmasi)<input type="password" name="password" required autocomplete="current-password"></label>
-        <button class="btn small" type="submit" name="mode" value="download">${ic('download')} Unduh</button>
-        <button class="btn ghost small" type="submit" name="mode" value="telegram">Kirim ke Telegram</button>
+      <div class="bk-head">
+        <div class="bk-title">Backup data</div>
+        <div class="muted small">Unduh db.json, file produk, kunci .key, dan .env dalam satu zip. Isinya berisi rahasia, jadi simpan di tempat aman.</div>
+      </div>
+      <form id="backupForm" class="bk-form">
+        <label class="field">Password admin (konfirmasi)
+          <input type="password" name="password" required autocomplete="current-password">
+        </label>
+        <div class="bk-actions">
+          <button class="btn" type="submit" value="download">${ic('download')} Unduh zip</button>
+          <button class="btn ghost" type="submit" value="telegram">${ic('link')} Kirim ke Telegram</button>
+        </div>
       </form>
     </section>
     <section class="glass restorebox" data-anim>
