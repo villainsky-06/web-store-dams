@@ -691,7 +691,7 @@ function viewLogin(){
     <section class="auth glass" data-anim>
       <div class="brandmini">DAMS<span>STORE</span></div>
       <p class="muted" style="text-align:center;margin-top:10px;font-size:14px">${pending ? 'Silakan masuk untuk melanjutkan.' : 'Masuk untuk mengakses akunmu.'}</p>
-      ${hasGoogle ? '<div id="gisBtn" class="gis-wrap"></div><div class="divider">atau</div>' : ''}
+      ${hasGoogle ? `<button class="btn google full" data-act="google" style="margin-top:18px">${GOOGLE_G} Lanjutkan dengan Google</button><div class="divider">atau</div>` : ''}
       <div class="tabs">
         <button class="${!isReg ? 'on' : ''}" data-act="authmode" data-m="login">Masuk</button>
         <button class="${isReg ? 'on' : ''}" data-act="authmode" data-m="register">Daftar</button>
@@ -1347,8 +1347,10 @@ function renderGoogleButton(){
   clearGoogleAccount();
   google.accounts.id.renderButton(el, {theme:'filled_black', size:'large', text:'continue_with', shape:'pill', width: Math.min(360, el.offsetWidth || 320)});
 }
+/* Pilih akun Google setiap kali (prompt select_account), tidak memakai akun yang tersimpan di browser */
 function openGooglePicker(){
-  toast('Tekan tombol Google di atas untuk masuk');
+  if(!window.__gTok) return toast('Login Google belum siap, coba lagi sebentar');
+  window.__gTok.requestAccessToken({prompt: 'select_account'});
 }
 
 function initGoogle(){
@@ -1358,12 +1360,13 @@ function initGoogle(){
   s.src = 'https://accounts.google.com/gsi/client';
   s.async = true;
   s.onload = () => {
-    renderGoogleButton();
-    google.accounts.id.initialize({
+    window.__gTok = google.accounts.oauth2.initTokenClient({
       client_id: id,
+      scope: 'openid email profile',
       callback: async resp => {
+        if(resp.error){ return toast('Login Google dibatalkan'); }
         try{
-          const data = await api('/api/auth/google', {method:'POST', body:{credential: resp.credential}});
+          const data = await api('/api/auth/google', {method:'POST', body:{accessToken: resp.access_token}});
           setToken(data.token);
           await afterLogin();
         }catch(e){ toast(e.message); }
