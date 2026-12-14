@@ -137,7 +137,26 @@ function readImage(file, cb, max = 320){
 
 /* ============ API ============ */
 /* Upload file dengan progres (XHR, karena fetch tidak menyediakan progres upload) */
-function uploadFile(path, file, onProgress){
+/* Pilih file bergaya kaca (pengganti input file polos) */
+const PRODUCT_ACCEPT = '.apk,.zip,.rar,.7z,.tar,.gz,.pdf,.txt,.py,.js,.json,.html,.php,.java,.kt,.sql,.csv,.md';
+function filePickHTML(id, accept, multiple){
+  return `<div class="fp-wrap"><label class="btn ghost small fp-btn">${ic('image')} Pilih file<input type="file" id="${id}" ${multiple ? 'multiple' : ''} accept="${accept}" hidden></label><span class="fp-name muted small" data-for="${id}">Belum ada file dipilih</span></div>`;
+}
+/* Daftar file terpilih dengan kolom nama (bisa diubah sebelum produk disimpan) */
+function renderPickList(files){
+  const list = document.getElementById('prodPickList');
+  const txt = document.querySelector('.fp-name[data-for="prodFiles"]');
+  if(!list) return;
+  const arr = [...files];
+  if(txt) txt.textContent = arr.length ? arr.length + ' file dipilih' : 'Belum ada file dipilih';
+  list.innerHTML = arr.map((f, i) => {
+    const dot = f.name.lastIndexOf('.');
+    const stem = dot > 0 ? f.name.slice(0, dot) : f.name;
+    const ext = dot > 0 ? f.name.slice(dot) : '';
+    return `<div class="pick-row"><input type="text" data-pickname="${i}" value="${esc(stem)}" maxlength="100" aria-label="Nama file"><span class="pick-ext">${esc(ext)}</span><span class="pick-size muted small">${(f.size / 1048576).toFixed(2)} MB</span></div>`;
+  }).join('');
+}
+function uploadFile(path, file, onProgress, displayName){
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', path);
@@ -151,6 +170,7 @@ function uploadFile(path, file, onProgress){
     };
     xhr.onerror = () => reject(new Error('Koneksi terputus saat upload'));
     const fd = new FormData();
+    if(displayName) fd.append('name', displayName);
     fd.append('file', file);
     xhr.send(fd);
   });
@@ -1142,7 +1162,8 @@ ${hasVar(p) ? '' : `<form class="stockform" data-stock="${esc(p.id)}">${stockFie
           <option value="panel">Panel Pterodactyl (dibuat otomatis, perlu pengaturan API)</option>
           <option value="sewa">Sewa (harga per hari atau per bulan)</option>
         </select></label>
-        <label class="field">File produk dari perangkat (APK, zip, dll., bisa lebih dari satu)<input type="file" id="prodFiles" multiple accept=".apk,.zip,.rar,.7z,.tar,.gz,.pdf,.txt,.py,.js,.json,.html,.php,.java,.kt,.sql,.csv,.md"></label>
+        <div class="field"><span>File produk dari perangkat (APK, zip, dll., bisa lebih dari satu)</span>${filePickHTML('prodFiles', PRODUCT_ACCEPT, true)}</div>
+        <div id="prodPickList"></div>
         <div class="upprog" id="prodUpProg" hidden><div class="upbar"><i></i></div><span class="muted small"></span></div>
         <label class="field">Daftar link (opsional, untuk file/aplikasi, satu per baris)<textarea name="links" rows="3" placeholder="https://link-1.com"></textarea></label>
         <label class="field">Produk populer<select name="popular"><option value="0">Tidak</option><option value="1">Ya, tampil di slider</option></select></label>
@@ -1359,7 +1380,7 @@ function fileManagerHTML(p){
   return `<div class="filemgr">
     <div class="muted small">File produk: ${files.length ? files.length + ' file' : 'belum ada. Upload di sini, atau kirim file ke bot Telegram dengan caption #' + esc(p.id)}.</div>
     ${files.map(f => `<div class="fileitem"><span>${esc(f.name)} <span class="muted small">(${(f.size / 1048576).toFixed(2)} MB)</span></span><span style="display:flex;gap:6px"><button class="btn ghost small" data-act="file-ren" data-f="${esc(f.id)}">Ubah nama</button><button class="btn ghost small" data-act="file-del" data-p="${esc(p.id)}" data-f="${esc(f.id)}">Hapus</button></span></div>
-      <form class="fileren" data-rename="${esc(p.id)}" data-f="${esc(f.id)}" hidden style="display:flex;gap:8px;align-items:flex-end;margin:6px 0 10px;flex-wrap:wrap"><label class="field" style="flex:1;min-width:160px">Nama file (ekstensi ${esc(f.name.includes('.') ? f.name.slice(f.name.lastIndexOf('.')) : '')} tetap)<input name="name" value="${esc(f.name.replace(/\.[^.]*$/, ''))}" maxlength="100" required></label><button class="btn small" type="submit">Simpan</button><button class="btn ghost small" type="button" data-act="file-ren-cancel">Batal</button></form>`).join('')}
+      <form class="fileren" data-rename="${esc(p.id)}" data-f="${esc(f.id)}" ${window.__focusFile === f.id ? '' : 'hidden'} style="display:flex;gap:8px;align-items:flex-end;margin:6px 0 10px;flex-wrap:wrap"><label class="field" style="flex:1;min-width:160px">Nama file (ekstensi ${esc(f.name.includes('.') ? f.name.slice(f.name.lastIndexOf('.')) : '')} tetap)<input name="name" value="${esc(f.name.replace(/\.[^.]*$/, ''))}" maxlength="100" required></label><button class="btn small" type="submit">Simpan</button><button class="btn ghost small" type="button" data-act="file-ren-cancel">Batal</button></form>`).join('')}
     <label class="btn ghost small upl">${ic('image')} Upload file<input type="file" data-upfile="${esc(p.id)}" hidden></label>
     <div class="upprog" data-prog="${esc(p.id)}" hidden><div class="upbar"><i></i></div><span class="muted small"></span></div>
     <form class="dlprodform" data-dlprod="${esc(p.id)}" style="display:flex;gap:8px;align-items:flex-end;margin-top:8px;flex-wrap:wrap">
@@ -1388,10 +1409,13 @@ document.addEventListener('change', async e => {
   const file = inp.files[0];
   const box = document.querySelector('[data-prog="' + inp.dataset.upfile + '"]');
   try{
-    await uploadFile('/api/admin/products/' + inp.dataset.upfile + '/files', file, pct => showProg(box, pct, file.name));
+    const up = await uploadFile('/api/admin/products/' + inp.dataset.upfile + '/files', file, pct => showProg(box, pct, file.name));
     if(box) box.hidden = true;
-    toast('File berhasil diupload');
+    /* Setelah upload selesai, langsung buka kolom nama supaya bisa diubah lalu disimpan */
+    window.__focusFile = up.file && up.file.id;
+    toast('File berhasil diupload. Atur nama file lalu simpan.');
     await reload();
+    document.querySelector('form.fileren:not([hidden]) input')?.focus();
   }catch(err){
     if(box) box.hidden = true;
     toast(err.message);
@@ -1469,6 +1493,7 @@ document.addEventListener('click', async e => {
       if(a === 'file-ren' || a === 'file-ren-cancel'){
         const form = document.querySelector('form.fileren[data-f="' + actEl.dataset.f + '"]');
         if(form){ form.hidden = a === 'file-ren-cancel' ? true : !form.hidden; if(!form.hidden) form.querySelector('input').focus(); }
+        if(a === 'file-ren-cancel') window.__focusFile = null;
         return;
       }
       if(a === 'otp-resend') return resendOtp();
@@ -1609,6 +1634,7 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', async e => {
   const t = e.target;
   try{
+    if(t.id === 'prodFiles'){ renderPickList(t.files); return; }
     if(t.id === 'imgInput'){
       readImage(t.files[0], dataUrl => {
         window.__pendingImg = dataUrl;
@@ -1709,7 +1735,8 @@ document.addEventListener('submit', async e => {
       for(let i = 0; i < picked.length; i++){
         const file = picked[i];
         try{
-          await uploadFile('/api/admin/products/' + created.product.id + '/files', file, pct => showProg(box, pct, '(' + (i + 1) + '/' + picked.length + ') ' + file.name));
+          const nm = document.querySelector('#prodPickList input[data-pickname="' + i + '"]');
+          await uploadFile('/api/admin/products/' + created.product.id + '/files', file, pct => showProg(box, pct, '(' + (i + 1) + '/' + picked.length + ') ' + file.name), nm ? nm.value : undefined);
         }catch(e){ failed.push(file.name + ' (' + e.message + ')'); }
       }
       if(box) box.hidden = true;
@@ -1754,6 +1781,7 @@ document.addEventListener('submit', async e => {
       return reload();
     }
     if(f.classList.contains('fileren')){
+      window.__focusFile = null;
       await api('/api/admin/products/' + f.dataset.rename + '/files/' + f.dataset.f, {method:'PATCH', body:{name: fd.name}});
       toast('Nama file diubah');
       return reload();

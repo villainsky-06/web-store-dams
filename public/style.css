@@ -445,3 +445,13 @@ img.proof.zoom{max-height:80vh;cursor:zoom-out}
 .toast.ok .ic{color:var(--neon)}
 .toast.err{border-color:rgba(239,68,68,.7);background:linear-gradient(145deg,rgba(127,29,29,.92),rgba(69,10,10,.92));color:#fee2e2}
 .toast.err .ic{color:#f87171}
+
+/* Pilih file (gaya kaca, bukan input polos) dan daftar nama file */
+.fp-wrap{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 12px;border-radius:14px;border:1px dashed rgba(0,229,255,.4);background:var(--field);margin-top:6px}
+.fp-btn{cursor:pointer;margin:0}
+.fp-name{min-width:0;word-break:break-all}
+.pick-row{display:flex;align-items:center;gap:8px;margin-top:8px;padding:8px 10px;border-radius:12px;border:1px solid var(--glass-border);background:var(--field)}
+.pick-row input{flex:1;min-width:0;background:var(--field);color:var(--text);border:1px solid rgba(0,229,255,.25);border-radius:10px;padding:8px 10px;font:inherit;outline:none}
+.pick-row input:focus{border-color:var(--neon);box-shadow:0 0 0 2px rgba(0,229,255,.15)}
+.pick-ext{font-family:monospace;color:var(--neon);flex:none}
+.pick-size{flex:none}
