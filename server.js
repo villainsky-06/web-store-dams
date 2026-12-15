@@ -852,6 +852,9 @@ app.post('/api/auth/google', rateLimit({ windowMs: 15 * 60e3, max: 30, name: 'go
       notifyChannel(userNotif(user, 'Google'));
     }
     user.role = adminEmails.includes(email) ? 'admin' : 'user';
+    /* Foto profil selalu disamakan dengan foto akun Google setiap login. Tanpa foto dari Google, foto lama dihapus. */
+    if (info.picture) user.avatar = String(info.picture);
+    else delete user.avatar;
     saveDb();
     res.json({ token: newSession(user.username), me: publicUser(user) });
   } catch (e) {
