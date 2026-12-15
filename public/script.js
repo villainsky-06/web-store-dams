@@ -589,6 +589,11 @@ function couponBoxHTML(p, sel){
   }
   return `<div class="coupon-box"><div class="coupon-in"><input id="couponInput" placeholder="Punya kode diskon?" value="${esc(c ? c.code : '')}" autocomplete="off"><button type="button" class="btn ghost small" data-act="coupon-apply">Pakai</button></div>${note}</div>`;
 }
+/* Perbarui kotak kode di modal Beli (jika terbuka) atau di halaman produk */
+function refreshCouponUI(){
+  if(document.getElementById('buyModal')) return paintBuyModal();
+  render();
+}
 function couponAdminHTML(){
   const list = adminCoupons || [];
   return `
@@ -944,6 +949,7 @@ function paintBuyModal(){
         <div class="methods">${buyMethods().map(m => `<button type="button" class="method ${m.id === buyChoice ? 'on' : ''}" data-act="buymethod" data-m="${esc(m.id)}"><b>${esc(m.label)}</b><small>${m.id === 'saldo' ? rp(S.me.balance) : esc(m.sub)}</small></button>`).join('')}</div>
       </div>
       <p class="muted small" style="margin-top:10px">${buyChoice === 'saldo' ? 'Saldo langsung terpotong. Produk file dikirim otomatis.' : 'Setelah transfer, tekan "Saya sudah bayar". Produk dikirim setelah admin memverifikasi.'}</p>
+      ${couponBoxHTML(p, null)}
       <div class="mctl" style="margin-top:12px">
         <button class="btn full" data-act="buy-confirm" data-m="${esc(buyChoice)}">${ic('cart')} ${buyChoice === 'saldo' ? 'Beli dengan saldo' : 'Lanjut ke pembayaran'}</button>
         <button class="btn ghost full" data-act="buy-close">Batal</button>
@@ -1653,11 +1659,11 @@ document.addEventListener('click', async e => {
           const r = await api('/api/coupon/check?code=' + encodeURIComponent(code));
           window.__coupon = {code: r.code, percent: r.percent};
           toast(`Diskon ${r.percent}% diterapkan`);
-          render();
-        }catch(e){ window.__coupon = null; toast(e.message); render(); }
+          refreshCouponUI();
+        }catch(e){ window.__coupon = null; toast(e.message); refreshCouponUI(); }
         return;
       }
-      if(a === 'coupon-clear'){ window.__coupon = null; render(); return; }
+      if(a === 'coupon-clear'){ window.__coupon = null; refreshCouponUI(); return; }
       if(a === 'coupon-toggle'){
         await api('/api/admin/coupons/' + encodeURIComponent(actEl.dataset.c), {method:'PATCH', body:{active: actEl.dataset.on === '1'}});
         toast('Status kode diperbarui');
