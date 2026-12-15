@@ -177,6 +177,7 @@ function toWaText(html) {
     .replace(/<\/p>\s*<p[^>]*>/gi, '\n')
     .replace(/<b>([\s\S]*?)<\/b>/gi, '*$1*')
     .replace(/<strong>([\s\S]*?)<\/strong>/gi, '*$1*')
+    .replace(/<code>([\s\S]*?)<\/code>/gi, '```$1```')
     .replace(/<[^>]+>/g, ''))
     .replace(/\r\n?/g, '\n');
 

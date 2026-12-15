@@ -555,8 +555,26 @@ async function sendFilesToTelegram(trx) {
   }
 }
 
+/* Sensor email untuk notifikasi channel (Telegram/WhatsApp).
+   damssky@gmail.com -> da***ky@gmail.com, damssky0612@gmail.com -> da***ky0612@gmail.com
+   Aturan: 2 huruf awal + *** + 2 huruf akhir (bagian huruf), angka di ujung tetap ditampilkan. */
+function censorEmail(email) {
+  const e = String(email || '').trim();
+  const at = e.lastIndexOf('@');
+  if (at < 1) return e || '-';
+  const local = e.slice(0, at), domain = e.slice(at);
+  const digits = (local.match(/\d+$/) || [''])[0];
+  const letters = local.slice(0, local.length - digits.length);
+  if (!letters) return '***' + digits + domain;
+  if (letters.length <= 4) return letters[0] + '***' + digits + domain;
+  return letters.slice(0, 2) + '***' + letters.slice(-2) + digits + domain;
+}
 function userNotif(u, via) {
-  return `<b>USER BARU DAFTAR</b>\nNama: ${esc(u.name)}\nUsername: ${esc(u.username)}\nEmail: ${esc(u.email || '-')}\nVia: ${esc(via)}`;
+  /* Email selalu disensor (Google maupun daftar manual). Akun Google lama yang namanya berupa email dipotong jadi bagian sebelum @ */
+  const name = u.provider === 'google' ? String(u.name || '').split('@')[0] : u.name;
+  /* <code> menjaga tanda * tetap tampil apa adanya (di WhatsApp * bisa dianggap format tebal) */
+  const mailOut = u.email ? `<code>${esc(censorEmail(u.email))}</code>` : '-';
+  return `<b>USER BARU DAFTAR</b>\nNama: ${esc(name)}\nUsername: ${esc(u.username)}\nEmail: ${mailOut}\nVia: ${esc(via)}`;
 }
 
 /* ================= APP ================= */
@@ -866,7 +884,7 @@ app.post('/api/auth/google', rateLimit({ windowMs: 15 * 60e3, max: 30, name: 'go
     let user = Object.values(db.users).find(u => u.provider === 'google' && u.googleEmail === email);
     if (!user) {
       const key = googleUsername(email);
-      user = db.users[key] = { username: key, email, googleEmail: email, name: info.name || email, role: 'user', provider: 'google', balance: 0, emailVerified: true };
+      user = db.users[key] = { username: key, email, googleEmail: email, name: info.name || email.split('@')[0], role: 'user', provider: 'google', balance: 0, emailVerified: true };
       notifyChannel(userNotif(user, 'Google'), { img: info.picture || null });
     }
     user.role = adminEmails.includes(email) ? 'admin' : 'user';
