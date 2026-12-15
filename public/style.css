@@ -538,9 +538,12 @@ html[data-theme="light"] .brand-fx{background:linear-gradient(120deg,rgba(14,165
 
 /* Logo DAMSSTORE: video 60 fps (latar hitam dibuat transparan dengan blend screen); PNG sebagai cadangan */
 .brand-logo{display:inline-flex;align-items:center;padding:0;background:none;border:0;box-shadow:none;overflow:visible;text-shadow:none;letter-spacing:0;font-size:0}
-.lg-wrap{position:relative;display:inline-block;height:50px;aspect-ratio:507/335;isolation:isolate}
-@media(min-width:600px){.lg-wrap{height:60px}}
-.lg-wrap img,.lg-video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;user-select:none;pointer-events:none}
+.lg-wrap{position:relative;display:inline-block;height:60px;aspect-ratio:507/335;isolation:isolate}
+@media(min-width:600px){.lg-wrap{height:74px}}
+.lg-wrap img,.lg-video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;user-select:none;pointer-events:none;transform:scale(1.22)}
+.topbar .brand-logo{overflow:visible}
+.topbar{height:72px}
+@media(min-width:600px){.topbar{height:84px}}
 .lg-base{transition:visibility .2s}
 .lg-video{display:none;mix-blend-mode:screen}
 .lg-wrap.lg-v .lg-video{display:block}
