@@ -513,3 +513,13 @@ img.proof.zoom{max-height:80vh;cursor:zoom-out}
 .coupon-item{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--glass-border)}
 .coupon-acts{display:flex;gap:6px;align-items:center}
 .ok-t{color:#22c55e}
+
+/* Ikon profil saat user belum punya foto: latar biru mengikuti tema */
+.avatar-fallback{width:100%;height:100%;display:grid;place-items:center;background:linear-gradient(135deg,var(--neon),var(--neon2));color:#001018;border-radius:inherit}
+.avatar-fallback .ic{width:55%;height:55%}
+
+.av-wrap{display:block;width:100%;height:100%}
+.av-wrap img{width:100%;height:100%;object-fit:cover;display:block}
+.av-wrap .avatar-fallback{display:none}
+.av-wrap.av-fail img,.av-wrap:not(:has(img)) img{display:none}
+.av-wrap.av-fail .avatar-fallback,.av-wrap:not(:has(img)) .avatar-fallback{display:grid}

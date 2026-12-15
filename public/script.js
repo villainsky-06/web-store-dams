@@ -74,7 +74,9 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const rp = n => 'Rp ' + Number(n || 0).toLocaleString('id-ID');
 const fmtDate = d => new Date(d).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'});
 const initial = u => esc((u?.name || 'U').trim()[0]?.toUpperCase() || 'U');
-const avatarHTML = u => u?.avatar ? `<img src="${esc(u.avatar)}" alt="Foto profil">` : initial(u);
+/* Foto profil user; tanpa foto (atau foto Google kosong) tampil ikon profil di latar biru mengikuti tema */
+const avatarFallback = () => `<span class="avatar-fallback">${ic('user')}</span>`;
+const avatarHTML = u => `<span class="av-wrap">${u?.avatar ? `<img src="${esc(u.avatar)}" alt="Foto profil" referrerpolicy="no-referrer" onerror="this.parentNode.classList.add('av-fail')">` : ''}${avatarFallback()}</span>`;
 const isAdmin = () => S.me?.role === 'admin';
 const categories = () => ['Semua', ...new Set([...(S.categories || []), ...S.products.map(p => p.cat)])];
 const thumb = (p, cls='') => p.img ? `<img src="${p.img}" alt="${esc(p.name)}">` : ic(p.icon || 'package', cls);
@@ -537,7 +539,7 @@ function theme(){ return localStorage.getItem('dams_theme') || 'dark'; }
 function renderHeader(){
   const logged = !!S.me;
   const av = $('#avatar');
-  av.innerHTML = logged ? avatarHTML(S.me) : ic('user');
+  av.innerHTML = logged ? avatarHTML(S.me) : avatarFallback();
   av.title = logged ? 'Profil' : 'Masuk';
   const bal = $('#balancePill');
   bal.style.display = logged ? '' : 'none';
