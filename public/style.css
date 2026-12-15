@@ -523,3 +523,15 @@ img.proof.zoom{max-height:80vh;cursor:zoom-out}
 .av-wrap .avatar-fallback{display:none}
 .av-wrap.av-fail img,.av-wrap:not(:has(img)) img{display:none}
 .av-wrap.av-fail .avatar-fallback,.av-wrap:not(:has(img)) .avatar-fallback{display:grid}
+
+/* Logo header DAMSSTORE: teks tetap, dengan kilauan yang melintas (skeleton shimmer) dan garis listrik berdenyut */
+.brand-fx{position:relative;display:inline-flex;flex-direction:column;align-items:flex-start;gap:4px;padding:6px 12px 8px;border-radius:12px;overflow:hidden;text-shadow:none;background:linear-gradient(120deg,rgba(0,229,255,.10),rgba(59,130,246,.06));border:1px solid rgba(0,229,255,.22);box-shadow:0 0 18px -6px rgba(0,229,255,.45)}
+.bf-text{position:relative;display:block;font-family:Unbounded,sans-serif;font-weight:900;font-style:italic;font-size:1em;letter-spacing:inherit;line-height:1.05;background:linear-gradient(100deg,#7dd3fc 0%,#ffffff 38%,#38bdf8 58%,#7dd3fc 100%);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:bfShimmer 3.2s linear infinite;filter:drop-shadow(0 0 6px rgba(0,229,255,.55))}
+@keyframes bfShimmer{from{background-position:120% 0}to{background-position:-120% 0}}
+.brand-fx::after{content:"";position:absolute;top:0;bottom:0;left:-60%;width:38%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.6),transparent);transform:skewX(-20deg);animation:bfSweep 3.6s ease-in-out infinite;pointer-events:none}
+@keyframes bfSweep{0%{left:-60%}55%,100%{left:135%}}
+.bf-bar{display:block;height:3px;width:100%;border-radius:3px;background:linear-gradient(90deg,transparent,var(--neon),#ffffff,var(--neon),transparent);background-size:200% 100%;animation:bfPulse 2s linear infinite;box-shadow:0 0 8px var(--neon)}
+@keyframes bfPulse{from{background-position:200% 0}to{background-position:-200% 0}}
+html[data-theme="light"] .bf-text{background:linear-gradient(100deg,#0369a1 0%,#0ea5e9 40%,#0c4a6e 60%,#0369a1 100%);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;filter:none}
+html[data-theme="light"] .brand-fx{background:linear-gradient(120deg,rgba(14,165,233,.10),rgba(59,130,246,.05));border-color:rgba(14,165,233,.3)}
+@media (prefers-reduced-motion: reduce){.bf-text,.brand-fx::after,.bf-bar{animation:none}}
