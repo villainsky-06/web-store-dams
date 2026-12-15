@@ -169,10 +169,11 @@ async function resolveJid() {
 }
 
 const decode = s => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
-/* Teks notifikasi (HTML Telegram) -> format WhatsApp: tebal pakai *..*, setiap baris dikutip dengan "> " */
+/* Teks notifikasi (HTML Telegram) -> format WhatsApp: tebal pakai *..*, diberi bingkai dekorasi, setiap baris dikutip dengan "> " */
 function toWaText(html) {
   const t = decode(String(html || '').replace(/<b>([\s\S]*?)<\/b>/gi, '*$1*').replace(/<[^>]+>/g, ''));
-  return t.split('\n').map(l => l.trim()).filter(Boolean).map(l => '> ' + l).join('\n');
+  const lines = t.split('\n').map(l => l.trim()).filter(Boolean).map(l => '┆ ' + l);
+  return ['╭➤─┈───┈──✦➤', ...lines, '╰─➤─┈───┈───┈'].map(l => '> ' + l).join('\n');
 }
 
 async function sendBanner(png, text) {

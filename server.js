@@ -161,6 +161,9 @@ async function imgToDataUrl(src) {
     return `data:${type};base64,${buf.toString('base64')}`;
   } catch (e) { return null; }
 }
+/* Bingkai dekorasi untuk teks di bawah banner (Telegram dan WhatsApp) */
+const FRAME_TOP = '╭➤─┈───┈──✦➤', FRAME_BOTTOM = '╰─➤─┈───┈───┈';
+const frameText = text => [FRAME_TOP, ...String(text).split('\n').map(l => l.trim()).filter(Boolean).map(l => '┆ ' + l), FRAME_BOTTOM].join('\n');
 const notifyChannel = async (text, opts = {}) => {
   const chat = env.TELEGRAM_CHANNEL_ID;
   const tgOn = !!(chat && env.TELEGRAM_BOT_TOKEN);
@@ -178,8 +181,9 @@ const notifyChannel = async (text, opts = {}) => {
   let tgRes = false;
   if (tgOn) {
     /* Teks dikirim sebagai kutipan (blockquote bawaan Telegram) */
-    const quoted = `<blockquote>${text}</blockquote>`;
-    if (!png || String(text).length > 1000) tgRes = await tgSend(chat, quoted);
+    const framed = frameText(text);
+    const quoted = `<blockquote>${framed}</blockquote>`;
+    if (!png || framed.length > 1000) tgRes = await tgSend(chat, quoted);
     else tgRes = await tgSendPhoto(chat, png, quoted).catch(e => { console.error('[bot] kirim foto gagal:', e.message); return tgSend(chat, quoted); });
   }
   if (waJob) await waJob;
