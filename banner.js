@@ -32,6 +32,7 @@ const THEMES = {
   },
 };
 
+const okImg = v => /^data:image\/(png|jpe?g|webp|gif);base64,/i.test(String(v || ''));
 function decodeHtml(s) {
   return String(s ?? '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
 }
@@ -184,7 +185,7 @@ function renderNotifBanner(text, opts = {}) {
     const via = f['via'] || '-';
     const short = username.replace(/^g_/, '').replace(/_g$/, '').replace(/@.*/, '').toUpperCase();
     p = {
-      name, sn: short.slice(0, 16), sub1: 'FREE', joined: time, statusText: 'REGISTERED', avatar: { type: 'user' },
+      name, sn: short.slice(0, 16), sub1: 'FREE', joined: time, statusText: 'REGISTERED', avatar: okImg(opts.img) ? { type: 'img', href: opts.img } : { type: 'user' },
       tiles: [
         { label: 'REGISTRATION CODE', value: short.slice(0, 16) || '-', sub: 'YOUR UNIQUE CODE' },
         { label: 'ACCOUNT TYPE', value: 'FREE', sub: 'STANDARD MEMBER' },
@@ -201,6 +202,7 @@ function renderNotifBanner(text, opts = {}) {
     const type = f['jenis'] || '-';
     p = {
       name, sn: cat.toUpperCase().slice(0, 16), sub1: type.toUpperCase(), joined: time, statusText: 'AVAILABLE',
+      avatar: okImg(opts.img) ? { type: 'img', href: opts.img } : null,
       tiles: [
         { label: 'PRICE', value: price, sub: 'HARGA JUAL' },
         { label: 'CATEGORY', value: cat, sub: 'KATALOG' },

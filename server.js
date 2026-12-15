@@ -168,8 +168,10 @@ const notifyChannel = async (text, opts = {}) => {
     const img = opts.img ? await imgToDataUrl(opts.img) : null;
     png = renderNotifBanner(text, { img });
   } catch (e) { console.error('[banner] gagal render:', e.message); }
-  if (!png || String(text).length > 1000) return tgSend(chat, text);
-  return tgSendPhoto(chat, png, text).catch(e => { console.error('[bot] kirim foto gagal:', e.message); return tgSend(chat, text); });
+  /* Teks dikirim sebagai kutipan (blockquote bawaan Telegram) */
+  const quoted = `<blockquote>${text}</blockquote>`;
+  if (!png || String(text).length > 1000) return tgSend(chat, quoted);
+  return tgSendPhoto(chat, png, quoted).catch(e => { console.error('[bot] kirim foto gagal:', e.message); return tgSend(chat, quoted); });
 };
 const productImg = p => (p && p.img) || null;
 async function tgSendPhoto(chatId, png, caption) {
@@ -849,7 +851,7 @@ app.post('/api/auth/google', rateLimit({ windowMs: 15 * 60e3, max: 30, name: 'go
     if (!user) {
       const key = googleUsername(email);
       user = db.users[key] = { username: key, email, googleEmail: email, name: info.name || email, role: 'user', provider: 'google', balance: 0, emailVerified: true };
-      notifyChannel(userNotif(user, 'Google'));
+      notifyChannel(userNotif(user, 'Google'), { img: info.picture || null });
     }
     user.role = adminEmails.includes(email) ? 'admin' : 'user';
     /* Foto profil selalu disamakan dengan foto akun Google setiap login. Tanpa foto dari Google, foto lama dihapus. */
@@ -1565,7 +1567,7 @@ app.post('/api/admin/products', auth, adminOnly, (req, res) => {
     desc: String(b.desc || '').trim() || '-'
   };
   db.products.push(p);
-  notifyChannel(`<b>PRODUK BARU</b>\n${esc(p.name)}\nKategori: ${esc(p.cat)}\nHarga: ${rp(p.price)}\nJenis: ${esc(p.type)}`);
+  notifyChannel(`<b>PRODUK BARU</b>\n${esc(p.name)}\nKategori: ${esc(p.cat)}\nHarga: ${rp(p.price)}\nJenis: ${esc(p.type)}`, { img: productImg(p) });
   saveDb();
   res.json({ product: p });
 });
