@@ -485,3 +485,11 @@ img.proof.zoom{max-height:80vh;cursor:zoom-out}
 .pc-toggle{width:42px;height:36px;border-radius:12px;border:1px solid var(--glass-border);background:var(--field);color:var(--neon);display:grid;place-items:center;cursor:pointer;transition:transform .25s ease}
 .pc-toggle .ic{width:20px;height:20px}
 .pcard.open .pc-toggle{transform:rotate(180deg)}
+
+/* Kartu produk Kelola selalu selebar daftar (memanjang), isi di dalam pc-body tetap tersusun seperti semula */
+.pcard{width:100%;flex:1 1 100%;box-sizing:border-box}
+.pcard .pc-body{width:100%;flex:1 1 100%;display:flex;flex-wrap:wrap;gap:10px;align-items:center;box-sizing:border-box}
+.pcard .pc-foot{width:100%;flex:1 1 100%}
+
+/* hidden harus menang atas display:flex di pc-body */
+.pcard .pc-body[hidden]{display:none}
