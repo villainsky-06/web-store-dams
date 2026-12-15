@@ -9,6 +9,7 @@ const env = process.env;
 const PORT = Number(env.PORT) || 3000;
 const multer = require('multer');
 const { renderNotifBanner } = require('./banner.js');
+const wa = require('./wa.js');
 const STORE_NAME = env.STORE_NAME || 'DAMSSTORE';
 const DB_FILE = path.join(__dirname, 'data', 'db.json');
 const AVATAR_MAX_CHARS = 400000; /* ±300 KB setelah base64 */
@@ -162,16 +163,27 @@ async function imgToDataUrl(src) {
 }
 const notifyChannel = async (text, opts = {}) => {
   const chat = env.TELEGRAM_CHANNEL_ID;
-  if (!chat || !env.TELEGRAM_BOT_TOKEN) return false;
+  const tgOn = !!(chat && env.TELEGRAM_BOT_TOKEN);
+  const waOn = wa.canSend();
+  if (!tgOn && !waOn) return false;
   let png = null;
   try {
     const img = opts.img ? await imgToDataUrl(opts.img) : null;
     png = renderNotifBanner(text, { img });
   } catch (e) { console.error('[banner] gagal render:', e.message); }
-  /* Teks dikirim sebagai kutipan (blockquote bawaan Telegram) */
-  const quoted = `<blockquote>${text}</blockquote>`;
-  if (!png || String(text).length > 1000) return tgSend(chat, quoted);
-  return tgSendPhoto(chat, png, quoted).catch(e => { console.error('[bot] kirim foto gagal:', e.message); return tgSend(chat, quoted); });
+  /* Channel WhatsApp (nomor yang ditautkan di menu Kelola). Gagal kirim tidak mengganggu Telegram. */
+  const waJob = waOn
+    ? (png ? wa.sendBanner(png, text) : wa.sendText(wa.toWaText(text))).catch(e => console.error('[wa] kirim channel gagal:', e.message))
+    : null;
+  let tgRes = false;
+  if (tgOn) {
+    /* Teks dikirim sebagai kutipan (blockquote bawaan Telegram) */
+    const quoted = `<blockquote>${text}</blockquote>`;
+    if (!png || String(text).length > 1000) tgRes = await tgSend(chat, quoted);
+    else tgRes = await tgSendPhoto(chat, png, quoted).catch(e => { console.error('[bot] kirim foto gagal:', e.message); return tgSend(chat, quoted); });
+  }
+  if (waJob) await waJob;
+  return tgRes;
 };
 const productImg = p => (p && p.img) || null;
 async function tgSendPhoto(chatId, png, caption) {
@@ -1869,6 +1881,31 @@ app.post('/api/admin/transactions/:id/deliver', auth, adminOnly, (req, res) => {
   res.json({ transaction: trx });
 });
 
+/* ---------- WhatsApp: tautkan nomor lewat pairing code (khusus admin) ---------- */
+function normalizeWaPhone(v) {
+  let d = String(v || '').replace(/\D/g, '');
+  if (d.startsWith('0')) d = '62' + d.slice(1);
+  return d.length >= 9 && d.length <= 15 ? d : null;
+}
+app.get('/api/admin/wa', auth, adminOnly, (req, res) => res.json(wa.publicState()));
+app.post('/api/admin/wa/pair', auth, adminOnly, rateLimit({ windowMs: 10 * 60e3, max: 8, name: 'wa-pair', keyFn: req => req.user.username }), async (req, res) => {
+  const phone = normalizeWaPhone(req.body && req.body.phone);
+  if (!phone) return res.status(400).json({ error: 'Nomor tidak valid. Pakai format 628xxxxxxxxxx' });
+  if (wa.publicState().status === 'connected') return res.status(409).json({ error: 'WhatsApp sudah terhubung. Putuskan dulu jika ingin ganti nomor.' });
+  try { await wa.pair(phone); }
+  catch (e) { return res.status(500).json({ error: e.message }); }
+  res.json(wa.publicState());
+});
+app.post('/api/admin/wa/disconnect', auth, adminOnly, async (req, res) => {
+  await wa.disconnect();
+  res.json({ ok: true });
+});
+app.post('/api/admin/wa/test', auth, adminOnly, rateLimit({ windowMs: 60e3, max: 5, name: 'wa-test', keyFn: req => req.user.username }), async (req, res) => {
+  try { await wa.sendText(`Tes koneksi ${STORE_NAME}: nomor WhatsApp berhasil tertaut.`); }
+  catch (e) { return res.status(400).json({ error: e.message }); }
+  res.json({ ok: true, message: 'Pesan tes terkirim ke channel WhatsApp' });
+});
+
 /* ---------- Telegram: hubungkan akun user ---------- */
 app.post('/api/me/telegram-link', auth, rateLimit({ windowMs: 10 * 60e3, max: 5, name: 'tglink', keyFn: req => req.user.username }), (req, res) => {
   if (!botUsername) return res.status(503).json({ error: 'Bot Telegram belum aktif' });
@@ -2175,6 +2212,7 @@ function lanAddresses() {
 }
 
 const httpServer = app.listen(PORT, () => {
+  wa.init();
   console.log(`${STORE_NAME} berjalan di http://localhost:${PORT}`);
   tgInit();
   for (const ip of lanAddresses()) console.log(`Buka dari HP (Wi-Fi yang sama): http://${ip}:${PORT}`);

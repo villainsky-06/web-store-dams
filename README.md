@@ -115,3 +115,12 @@ Topup membutuhkan Meldapay. Untuk tes cepat, matikan server, buka `data/db.json`
 - Data disimpan di `data/db.json`. Untuk trafik besar, pindahkan ke database (misalnya PostgreSQL atau SQLite).
 - Untuk Google Sign-In, buat OAuth Client ID (tipe Web) dan tambahkan origin domain kamu di Google Cloud Console.
 - Link produk hanya menerima alamat `http://` atau `https://`.
+
+## Koneksi WhatsApp (channel WA + bot)
+
+1. Pasang library (sekali saja, lalu commit `package.json` dan `package-lock.json`): `npm install baileys` (butuh Node 20+).
+2. Isi `WA_CHANNEL_ID` di `.env` (ID channel `...@newsletter` atau link channel). Nomor yang ditautkan harus pemilik atau admin channel.
+3. Di Railway, arahkan `WA_SESSION_DIR` ke Volume (contoh `/data/wa-session`) supaya sesi tidak hilang saat deploy ulang.
+4. Buka menu Kelola > Koneksi WhatsApp, isi nomor, tekan Buat pairing code, lalu masukkan kodenya di WhatsApp (Perangkat tertaut > Tautkan dengan nomor telepon).
+
+Catatan: ini memakai jalur tidak resmi (Baileys), jadi gunakan nomor khusus. Setiap notifikasi yang dikirim ke Telegram juga dikirim ke channel WA.
