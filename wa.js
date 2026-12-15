@@ -170,11 +170,29 @@ async function resolveJid() {
 
 const decode = s => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
 /* Teks notifikasi (HTML Telegram) -> format WhatsApp: tebal pakai *..*, diberi bingkai dekorasi, setiap baris dikutip dengan "> " */
+
 function toWaText(html) {
-  const t = decode(String(html || '').replace(/<b>([\s\S]*?)<\/b>/gi, '*$1*').replace(/<[^>]+>/g, ''));
-  const lines = t.split('\n').map(l => l.trim()).filter(Boolean).map(l => '┆ ' + l);
-  return ['╭➤─┈───┈──✦➤', ...lines, '╰─➤─┈───┈───┈'].map(l => '> ' + l).join('\n');
+  const t = decode(String(html || '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/p>\s*<p[^>]*>/gi, '\n')
+    .replace(/<b>([\s\S]*?)<\/b>/gi, '*$1*')
+    .replace(/<strong>([\s\S]*?)<\/strong>/gi, '*$1*')
+    .replace(/<[^>]+>/g, ''))
+    .replace(/\r\n?/g, '\n');
+
+  const lines = t.split('\n')
+    .map(l => l.trim())
+    .filter(Boolean)
+    .map(l => '┆ ' + l);
+
+  return [
+    '╭➤─┈───┈──✦➤',
+    ...lines,
+    '╰─➤─┈───┈───┈',
+    'web-store-dams.up.railway.app'
+  ].map(l => '> ' + l).join('\n');
 }
+
 
 async function sendBanner(png, text) {
   if (!canSend()) return false;
