@@ -545,3 +545,23 @@ html[data-theme="light"] .brand-fx{background:linear-gradient(120deg,rgba(14,165
 @keyframes lgSkeleton{0%{background-position:150% 0}55%,100%{background-position:-150% 0}}
 html[data-theme="light"] .lg-shine{background:linear-gradient(100deg,transparent 40%,rgba(56,189,248,.5) 50%,transparent 60%);background-size:250% 100%;background-repeat:no-repeat}
 @media (prefers-reduced-motion: reduce){.lg-shine{animation:none;display:none}}
+
+/* Logo baru: mengambang (floating) + percikan petir biru */
+.topbar{overflow:visible}
+.topbar .brand-logo{overflow:visible;min-width:0}
+.lg-wrap{height:50px;aspect-ratio:900/313;overflow:visible}
+@media(min-width:600px){.lg-wrap{height:62px}}
+@media(max-width:380px){.lg-wrap{height:44px}}
+.lg-float{position:absolute;inset:0;display:block;animation:lgFloat 3.6s ease-in-out infinite;will-change:transform;filter:drop-shadow(0 0 5px rgba(56,150,255,.55)) drop-shadow(0 0 14px rgba(0,120,255,.35))}
+@keyframes lgFloat{0%,100%{transform:translateY(2px) rotate(-.6deg)}50%{transform:translateY(-4px) rotate(.6deg)}}
+.lg-shadow{position:absolute;left:12%;right:12%;bottom:-7px;height:6px;border-radius:50%;background:radial-gradient(ellipse at center,rgba(40,130,255,.5),transparent 70%);filter:blur(3px);pointer-events:none;animation:lgShadow 3.6s ease-in-out infinite}
+@keyframes lgShadow{0%,100%{transform:scaleX(1);opacity:.85}50%{transform:scaleX(.8);opacity:.45}}
+.lg-bolt{position:absolute;width:11px;height:22px;pointer-events:none;opacity:0;overflow:visible;z-index:3;mix-blend-mode:normal}
+.lg-bolt path{fill:#e8f6ff;stroke:#2f9bff;stroke-width:2.5;stroke-linejoin:round;filter:drop-shadow(0 0 3px #3aa0ff) drop-shadow(0 0 7px #0a6cff)}
+.lg-bolt.b1{left:4%;top:-8%;animation:lgZap 2.8s infinite .2s;--r:-18deg}
+.lg-bolt.b2{left:46%;top:-12%;animation:lgZap 3.3s infinite 1.1s;--r:12deg;width:13px;height:26px}
+.lg-bolt.b3{right:3%;top:-6%;animation:lgZap 2.6s infinite 1.9s;--r:22deg}
+.lg-bolt.b4{left:72%;bottom:-14%;animation:lgZap 3.1s infinite .7s;--r:-160deg;width:10px;height:20px}
+@keyframes lgZap{0%,86%,100%{opacity:0;transform:rotate(var(--r)) scale(.6)}88%{opacity:1;transform:rotate(var(--r)) scale(1.05)}90%{opacity:.15}92%{opacity:1;transform:rotate(var(--r)) scale(.95)}95%{opacity:.7}97%{opacity:0}}
+html[data-theme="light"] .lg-float{filter:drop-shadow(0 0 4px rgba(14,100,230,.4)) drop-shadow(0 2px 8px rgba(10,60,160,.25))}
+@media (prefers-reduced-motion: reduce){.lg-float,.lg-shadow,.lg-bolt{animation:none}.lg-bolt{display:none}}
