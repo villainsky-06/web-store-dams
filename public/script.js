@@ -1208,7 +1208,7 @@ function viewKelola(){
     ${adminProducts.map(p => {
       const left = (p.links || []).length;
       return `
-      <div class="row glass manage pcard${pcOpen(p.id) ? ' open' : ''}" data-anim data-pcard="${esc(p.id)}">
+      <div class="row glass manage pmanage${pcOpen(p.id) ? ' open' : ''}" data-anim data-pcard="${esc(p.id)}">
         <div class="mi" data-act="pc-toggle" data-p="${esc(p.id)}" role="button" tabindex="0" aria-label="Buka atau tutup produk">
           <span class="mthumb">${thumb(p)}</span>
           <div><b>${esc(p.name)}</b><div class="muted small">${esc(p.cat)} · ${p.type === 'panel' ? 'Panel Pterodactyl' : p.type === 'sewa' ? 'Sewa' : p.type === 'account' ? 'Akun premium' : 'File / aplikasi'} · ${hasVar(p) ? 'Varian: <b>' + p.variants.length + '</b> (harga &amp; stok per varian)' : 'Stok: <b>' + (p.unlimited ? 'Unlimited' : (Number(p.stock) || 0)) + '</b>'}</div></div>
