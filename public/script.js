@@ -18,6 +18,7 @@ const ICONS = {
   logout:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   back:'<path d="M19 12H5M12 19l-7-7 7-7"/>',
   cart:'<circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6"/>',
+  chevron:'<path d="m6 9 6 6 6-6"/>',
   check:'<path d="M20 6 9 17l-5-5"/>',
   x:'<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
   download:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
@@ -574,6 +575,8 @@ function syncDock(){
   document.querySelectorAll('#dockItems .nav-item').forEach(b => b.classList.toggle('on', b.dataset.go === key));
   moveDock(dockEl(key));
 }
+/* Status buka/tutup kartu produk di Kelola (tetap saat daftar di-render ulang) */
+function pcOpen(id){ return !!(window.__pcOpen && window.__pcOpen.has(id)); }
 function renderNav(){
   renderHeader();
   const slot = (k, i, l) => `<button class="nav-item ${dockKey(route) === k ? 'on' : ''}" data-go="${k}">${ic(i)}<span>${l}</span></button>`;
@@ -1205,11 +1208,12 @@ function viewKelola(){
     ${adminProducts.map(p => {
       const left = (p.links || []).length;
       return `
-      <div class="row glass manage" data-anim>
-        <div class="mi">
+      <div class="row glass manage pcard${pcOpen(p.id) ? ' open' : ''}" data-anim data-pcard="${esc(p.id)}">
+        <div class="mi" data-act="pc-toggle" data-p="${esc(p.id)}" role="button" tabindex="0" aria-label="Buka atau tutup produk">
           <span class="mthumb">${thumb(p)}</span>
           <div><b>${esc(p.name)}</b><div class="muted small">${esc(p.cat)} · ${p.type === 'panel' ? 'Panel Pterodactyl' : p.type === 'sewa' ? 'Sewa' : p.type === 'account' ? 'Akun premium' : 'File / aplikasi'} · ${hasVar(p) ? 'Varian: <b>' + p.variants.length + '</b> (harga &amp; stok per varian)' : 'Stok: <b>' + (p.unlimited ? 'Unlimited' : (Number(p.stock) || 0)) + '</b>'}</div></div>
         </div>
+        <div class="pc-body"${pcOpen(p.id) ? '' : ' hidden'}>
         <div class="mctl">
           <label class="photo-btn">${ic('image')} Foto<input type="file" accept="image/*" data-photo="${esc(p.id)}"></label>
           ${hasVar(p) ? '' : `<input type="number" min="0" value="${Number(p.price)}" data-price="${esc(p.id)}" aria-label="Harga ${esc(p.name)}">`}
@@ -1228,6 +1232,8 @@ ${hasVar(p) ? '' : `<form class="stockform" data-stock="${esc(p.id)}">${stockFie
         ${p.type === 'panel' ? panelFormHTML(p) : ''}
         ${p.type === 'sewa' ? rentFormHTML(p) : ''}
         ${variantsHTML(p)}
+        </div>
+        <div class="pc-foot"><button class="pc-toggle" data-act="pc-toggle" data-p="${esc(p.id)}" aria-expanded="${pcOpen(p.id) ? 'true' : 'false'}" title="Buka / tutup">${ic('chevron')}</button></div>
       </div>`;
     }).join('')}
 
@@ -1594,6 +1600,18 @@ document.addEventListener('click', async e => {
         const form = document.querySelector('form.fileren[data-f="' + actEl.dataset.f + '"]');
         if(form){ form.hidden = a === 'file-ren-cancel' ? true : !form.hidden; if(!form.hidden) form.querySelector('input').focus(); }
         if(a === 'file-ren-cancel') window.__focusFile = null;
+        return;
+      }
+      if(a === 'pc-toggle'){
+        const id = actEl.dataset.p;
+        const card = document.querySelector('[data-pcard="' + id + '"]');
+        if(!card) return;
+        window.__pcOpen = window.__pcOpen || new Set();
+        const open = !card.classList.contains('open');
+        card.classList.toggle('open', open);
+        card.querySelector('.pc-body').hidden = !open;
+        card.querySelector('.pc-toggle').setAttribute('aria-expanded', String(open));
+        if(open) window.__pcOpen.add(id); else window.__pcOpen.delete(id);
         return;
       }
       if(a === 'otp-resend') return resendOtp();

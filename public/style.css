@@ -476,3 +476,12 @@ img.proof.zoom{max-height:80vh;cursor:zoom-out}
 
 /* Angka hitung naik: lebar digit tetap supaya tidak bergoyang */
 .stat span,.revbox .big{font-variant-numeric:tabular-nums}
+
+/* Kartu produk di Kelola: default hanya header (foto + nama), panah kanan bawah untuk buka/tutup */
+.pcard{position:relative}
+.pcard .mi{cursor:pointer;user-select:none}
+.pc-body[hidden]{display:none}
+.pc-foot{display:flex;justify-content:flex-end;margin-top:10px}
+.pc-toggle{width:42px;height:36px;border-radius:12px;border:1px solid var(--glass-border);background:var(--field);color:var(--neon);display:grid;place-items:center;cursor:pointer;transition:transform .25s ease}
+.pc-toggle .ic{width:20px;height:20px}
+.pcard.open .pc-toggle{transform:rotate(180deg)}
