@@ -195,18 +195,20 @@ function renderNotifBanner(text, opts = {}) {
       aboutTitle: 'Registered as ' + name,
       aboutBody: 'Akun ' + username + ' berhasil didaftarkan lewat ' + via + '.',
     };
-  } else if (kind === 'produk') {
+    } else if (kind === 'produk') {
     const name = loose[0] || f['nama'] || '-';
     const price = f['harga'] || '-';
     const cat = f['kategori'] || '-';
-    const type = f['jenis'] || '-';
+    const stock = f['stok'] || '0';
+    const stockText = /^unlimited$/i.test(stock) ? 'Unlimited' : stock;
+
     p = {
-      name, sn: cat.toUpperCase().slice(0, 16), sub1: type.toUpperCase(), joined: time, statusText: 'AVAILABLE',
+      name, sn: cat.toUpperCase().slice(0, 16), sub1: 'NEW PRODUCT', joined: time, statusText: 'AVAILABLE',
       avatar: okImg(opts.img) ? { type: 'img', href: opts.img } : null,
       tiles: [
         { label: 'PRICE', value: price, sub: 'HARGA JUAL' },
         { label: 'CATEGORY', value: cat, sub: 'KATALOG' },
-        { label: 'PRODUCT TYPE', value: type.toUpperCase(), sub: 'JENIS PRODUK' },
+        { label: 'AVAILABLE STOCK', value: stockText, sub: 'STOK TERSEDIA' },
         { label: 'STATUS', value: 'ACTIVE', sub: 'SIAP DIJUAL' },
       ],
       aboutTitle: name,
