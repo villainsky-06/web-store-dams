@@ -190,7 +190,7 @@ function toWaText(html) {
     ...lines,
     '╰─➤─┈───┈───┈',
     'web-store-dams.up.railway.app'
-  ].map(l => '> ' + l).join('\n');
+  ].map(l => '' + l).join('\n');
 }
 
 
