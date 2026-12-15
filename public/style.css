@@ -536,18 +536,12 @@ html[data-theme="light"] .bf-text{background:linear-gradient(100deg,#0369a1 0%,#
 html[data-theme="light"] .brand-fx{background:linear-gradient(120deg,rgba(14,165,233,.10),rgba(59,130,246,.05));border-color:rgba(14,165,233,.3)}
 @media (prefers-reduced-motion: reduce){.bf-text,.brand-fx::after,.bf-bar{animation:none}}
 
-/* Logo DAMSSTORE: video 60 fps (latar hitam dibuat transparan dengan blend screen); PNG sebagai cadangan */
+/* Logo DAMSSTORE (PNG transparan) dengan kilauan bergerak (skeleton shimmer) yang hanya tampak di atas bentuk logo */
 .brand-logo{display:inline-flex;align-items:center;padding:0;background:none;border:0;box-shadow:none;overflow:visible;text-shadow:none;letter-spacing:0;font-size:0}
-.lg-wrap{position:relative;display:inline-block;height:60px;aspect-ratio:507/335;isolation:isolate}
-@media(min-width:600px){.lg-wrap{height:74px}}
-.lg-wrap img,.lg-video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;user-select:none;pointer-events:none;transform:scale(1.22)}
-.topbar .brand-logo{overflow:visible}
-.topbar{height:72px}
-@media(min-width:600px){.topbar{height:84px}}
-.lg-base{transition:visibility .2s}
-.lg-video{display:none;mix-blend-mode:screen}
-.lg-wrap.lg-v .lg-video{display:block}
-.lg-wrap.lg-v .lg-base{visibility:hidden}
-html[data-theme="light"] .lg-video{display:none!important}
-html[data-theme="light"] .lg-wrap.lg-v .lg-base{visibility:visible}
-@media (prefers-reduced-motion: reduce){.lg-video{display:none!important}}
+.lg-wrap{position:relative;display:inline-block;height:46px;aspect-ratio:960/328;isolation:isolate}
+@media(min-width:600px){.lg-wrap{height:60px}}
+.lg-wrap img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;user-select:none;pointer-events:none}
+.lg-shine{position:absolute;inset:0;pointer-events:none;background:linear-gradient(100deg,transparent 40%,rgba(255,255,255,.9) 50%,transparent 60%);background-size:250% 100%;background-repeat:no-repeat;background-position:150% 0;-webkit-mask:url(/logo.png) center/contain no-repeat;mask:url(/logo.png) center/contain no-repeat;animation:lgSkeleton 3s ease-in-out infinite}
+@keyframes lgSkeleton{0%{background-position:150% 0}55%,100%{background-position:-150% 0}}
+html[data-theme="light"] .lg-shine{background:linear-gradient(100deg,transparent 40%,rgba(56,189,248,.5) 50%,transparent 60%);background-size:250% 100%;background-repeat:no-repeat}
+@media (prefers-reduced-motion: reduce){.lg-shine{animation:none;display:none}}
