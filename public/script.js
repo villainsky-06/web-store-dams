@@ -530,6 +530,7 @@ function render(opts = {}){
   if(route === 'home') scheduleHeroFx();
   mountBannerVideo();
   initMarquee();
+  if(route === 'kelola' && !adminWait) waMount(); else { clearTimeout(waPoll); waPoll = null; }
   if(opts.anim) enterItems('#app [data-anim]');
   if(opts.anim && route === 'dashboard' && !adminWait) countUp(app);
   requestAnimationFrame(() => fitNames($('#app')));
@@ -1204,6 +1205,64 @@ function panelFormHTML(p){
     <div class="row-in"><button class="btn small" type="submit">Simpan pengaturan</button><button class="btn ghost small" type="button" data-act="panel-test" data-p="${esc(p.id)}">Tes koneksi</button></div>
   </form>`;
 }
+/* ---------- Koneksi WhatsApp (menu Kelola) ---------- */
+let waState = null, waPoll = null;
+function waBoxHTML(){
+  return `<section class="glass backupbox" id="waBox" data-anim>
+    <div class="bk-head">
+      <div class="bk-title">Koneksi WhatsApp</div>
+      <div class="muted small">Tautkan nomor WhatsApp dengan pairing code. Nomor ini mengirim banner notifikasi ke channel WhatsApp (ID channel diatur di .env: WA_CHANNEL_ID) dan nanti dipakai untuk bot. Nomor harus pemilik atau admin channel.</div>
+    </div>
+    <div id="waBody" class="bk-form">${waBodyHTML(waState)}</div>
+  </section>`;
+}
+function waBodyHTML(st){
+  if(!st) return '<div class="muted small">Memuat status…</div>';
+  const err = st.error ? `<div class="small" style="color:#ff6b81">${esc(st.error)}</div>` : '';
+  const ch = st.channelId
+    ? `<div class="muted small">Channel tujuan: <b>${esc(st.channelId)}</b></div>`
+    : `<div class="small" style="color:#ffb347">WA_CHANNEL_ID belum diisi di .env, jadi banner belum dikirim ke channel.</div>`;
+  if(st.status === 'connected') return `
+    <div><span class="badge ok">Terhubung</span> <b>+${esc(st.phone || '')}</b></div>
+    ${ch}${err}
+    <div class="bk-actions">
+      <button class="btn" type="button" data-act="wa-test">${ic('check')} Kirim pesan tes</button>
+      <button class="btn ghost" type="button" data-act="wa-off">Putuskan</button>
+    </div>`;
+  if(st.status === 'pairing' && st.pairingCode) return `
+    <div class="muted small">Buka WhatsApp di HP, pilih Perangkat tertaut, Tautkan perangkat, lalu Tautkan dengan nomor telepon saja. Masukkan kode ini:</div>
+    <div class="neon big" style="text-align:center;letter-spacing:4px">${esc(st.pairingCode)}</div>
+    <div class="bk-actions">
+      <button class="btn" type="button" data-act="copy" data-v="${esc(st.pairingCode.replace(/-/g,''))}">Salin kode</button>
+      <button class="btn ghost" type="button" data-act="wa-off">Batalkan</button>
+    </div>
+    <div class="muted small">Kode berlaku beberapa menit. Halaman ini otomatis berubah saat tautan berhasil.</div>${err}`;
+  if(st.status === 'connecting') return `<div class="muted small">Menyambung ke WhatsApp…</div>${err}
+    <div class="bk-actions"><button class="btn ghost" type="button" data-act="wa-off">Batalkan</button></div>`;
+  return `
+    <form id="waPairForm" class="bk-form">
+      <label class="field">Nomor WhatsApp (format 628xxxxxxxxxx)
+        <input type="tel" name="phone" inputmode="numeric" placeholder="6281234567890" required>
+      </label>
+      <button class="btn" type="submit">${ic('link')} Buat pairing code</button>
+    </form>
+    ${ch}${err}`;
+}
+function waPaint(st){
+  waState = st;
+  const el = document.getElementById('waBody');
+  if(!el) return;
+  /* Jangan timpa isian nomor saat user sedang mengetik */
+  if(el.querySelector('#waPairForm') && st && st.status === 'disconnected' && document.activeElement && document.activeElement.name === 'phone') return;
+  el.innerHTML = waBodyHTML(st);
+}
+async function waMount(){
+  clearTimeout(waPoll); waPoll = null;
+  if(!document.getElementById('waBox')) return;
+  try{ waPaint(await api('/api/admin/wa')); }catch(e){ waPaint({status:'disconnected', error: e.message}); }
+  if(waState && ['pairing','connecting'].includes(waState.status)) waPoll = setTimeout(waMount, 3000);
+}
+
 function viewKelola(){
   const cats = categories().filter(c => c !== 'Semua');
   const countOf = c => adminProducts.filter(p => p.cat === c).length;
@@ -1225,6 +1284,7 @@ function viewKelola(){
       <div class="muted small">Berlaku untuk pembelian baru. Pesanan yang sudah ada tetap memakai batas saat dibeli.</div>
     </form>
     ${couponAdminHTML()}
+    ${waBoxHTML()}
     <h3 class="sub" data-anim>Kategori (${cats.length})</h3>
     ${cats.length > 1 ? '<p class="muted small" data-anim>Tahan ikon titik-titik di kiri, lalu geser naik atau turun untuk mengubah urutan. Urutan ini juga dipakai di katalog toko.</p>' : ''}
     <form id="catForm" class="glass inline" data-anim style="padding:14px;margin-top:8px">
@@ -1613,6 +1673,16 @@ document.addEventListener('click', async e => {
         toast('Varian dihapus');
         return reload();
       }
+      if(a === 'wa-off'){
+        if(!confirm('Putuskan WhatsApp dari web? Sesi login nomor akan dihapus.')) return;
+        await api('/api/admin/wa/disconnect', {method:'POST'});
+        toast('WhatsApp diputuskan');
+        return waMount();
+      }
+      if(a === 'wa-test'){
+        const r = await api('/api/admin/wa/test', {method:'POST'});
+        return toast(r.message);
+      }
       if(a === 'google') return openGooglePicker();
       if(a === 'logout') return logout();
       if(a === 'cat'){
@@ -1960,6 +2030,12 @@ document.addEventListener('submit', async e => {
       await api('/api/admin/products/' + f.dataset.link, {method:'PATCH', body:{links: fd.links || ''}});
       toast('Daftar link disimpan');
       return reload();
+    }
+    if(f.id === 'waPairForm'){
+      const r = await api('/api/admin/wa/pair', {method:'POST', body:{phone: fd.phone}});
+      waPaint(r);
+      clearTimeout(waPoll); waPoll = setTimeout(waMount, 3000);
+      return;
     }
     if(f.id === 'couponForm'){
       await api('/api/admin/coupons', {method:'POST', body:{code: fd.code, percent: fd.percent, maxUses: fd.maxUses}});
