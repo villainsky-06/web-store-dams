@@ -218,14 +218,14 @@ function renderNotifBanner(text, opts = {}) {
     const name = loose[0] || f['nama'] || '-';
     const price = f['harga'] || '-';
     const cat = f['kategori'] || '-';
-    const type = f['jenis'] || '-';
+    const stok = f['stok tersedia'] || '-';
     p = {
-      name, info: 'Katalog ' + STORE, sub1: type.toUpperCase(), joined: time, statusText: 'AVAILABLE',
+      name, info: 'Katalog ' + STORE, sub1: cat.toUpperCase().slice(0, 16), joined: time, statusText: 'AVAILABLE',
       avatar: okImg(opts.img) ? { type: 'img', href: opts.img } : null,
       tiles: [
         { label: 'PRICE', value: price, sub: 'HARGA JUAL' },
         { label: 'CATEGORY', value: cat, sub: 'KATALOG' },
-        { label: 'PRODUCT TYPE', value: type.toUpperCase(), sub: 'JENIS PRODUK' },
+        { label: 'STOCK', value: stok.toUpperCase(), sub: 'STOK TERSEDIA' },
         { label: 'STATUS', value: 'ACTIVE', sub: 'SIAP DIJUAL' },
       ],
       aboutTitle: name,

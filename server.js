@@ -309,6 +309,12 @@ function soldLinks(productId) {
 
 /* Stok: angka, atau unlimited (tidak terbatas). Produk dengan varian (mis. RAM) mengatur stok dan harga per varian. */
 function avail(o) { return !!o.unlimited || o.stock > 0; }
+/* Teks stok untuk notifikasi: jumlah, atau Unlimited. Produk bervarian: unlimited jika ada varian unlimited, selain itu total stok semua varian. */
+function stockText(p) {
+  const list = p.variants && p.variants.length ? p.variants : [p];
+  if (list.some(o => o.unlimited)) return 'Unlimited';
+  return String(list.reduce((n, o) => n + (Number(o.stock) || 0), 0));
+}
 function syncStock(p) {
   if (p.variants && p.variants.length) {
     for (const v of p.variants) v.inStock = avail(v);
@@ -1601,7 +1607,7 @@ app.post('/api/admin/products', auth, adminOnly, (req, res) => {
     desc: String(b.desc || '').trim() || '-'
   };
   db.products.push(p);
-  notifyChannel(`<b>PRODUK BARU</b>\n${esc(p.name)}\nKategori: ${esc(p.cat)}\nHarga: ${rp(p.price)}\nJenis: ${esc(p.type)}`, { img: productImg(p) });
+  notifyChannel(`<b>PRODUK BARU</b>\n${esc(p.name)}\nKategori: ${esc(p.cat)}\nHarga: ${rp(p.price)}\nStok Tersedia: ${esc(stockText(p))}`, { img: productImg(p) });
   saveDb();
   res.json({ product: p });
 });
