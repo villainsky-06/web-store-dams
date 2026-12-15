@@ -452,6 +452,32 @@ async function handleTgMessage(m) {
   const text = (m.text || '').trim();
   const isOwner = String(m.from.id) === String(env.TELEGRAM_OWNER_ID);
 
+  if (text.startsWith('/code')) {
+    if (!isOwner) return reply('Perintah ini khusus owner.');
+    const parts = text.trim().split(/\s+/);
+    const list = db.coupons || [];
+    if (parts.length === 1) {
+      return reply(list.length
+        ? list.map(c => `${c.code}: ${c.percent}% · ${c.active ? 'AKTIF' : 'NONAKTIF'} · ${c.used || 0}${c.maxUses ? '/' + c.maxUses : ''} dipakai`).join('\n')
+        : 'Belum ada kode diskon.\nContoh: /code HEMAT10 10');
+    }
+    const code = parts[1].toUpperCase();
+    const arg = (parts[2] || '').toLowerCase();
+    const cp = couponFind(code);
+    if (arg === 'del') {
+      if (!cp) return reply('Kode ' + code + ' tidak ditemukan.');
+      db.coupons = list.filter(x => x !== cp); saveDb();
+      return reply('Kode ' + code + ' dihapus.');
+    }
+    if (arg === 'on' || arg === 'off') {
+      if (!cp) return reply('Kode ' + code + ' tidak ditemukan.');
+      cp.active = arg === 'on'; saveDb();
+      return reply('Kode ' + code + ' sekarang ' + (cp.active ? 'AKTIF' : 'NONAKTIF') + '.');
+    }
+    const r = couponUpsert({ code, percent: parts[2], maxUses: parts[3], active: true });
+    if (r.error) return reply(r.error + '\nFormat: /code KODE DISKON% [batas]\nContoh: /code HEMAT10 10 50');
+    return reply(`Kode ${r.coupon.code} diatur: diskon ${r.coupon.percent}%, batas ${r.coupon.maxUses || 'tanpa batas'}, status AKTIF.`);
+  }
   if (text.startsWith('/backup')) {
     if (!isOwner) return reply('Perintah ini khusus owner.');
     if (backupBusy) return reply('Backup sedang berjalan, tunggu sampai selesai.');
@@ -1206,6 +1232,72 @@ function releaseOrder(trx, status) {
   saveDb();
 }
 
+/* ---------- Kode diskon ---------- */
+const CODE_RE = /^[A-Z0-9_]{3,20}$/;
+function couponFind(code) {
+  const c = String(code || '').trim().toUpperCase();
+  return (db.coupons || []).find(x => x.code === c) || null;
+}
+function couponCheck(code, username) {
+  const c = couponFind(code);
+  if (!c) return { error: 'Kode diskon tidak ditemukan' };
+  if (!c.active) return { error: 'Kode diskon sedang tidak aktif' };
+  if (c.maxUses > 0 && (c.used || 0) >= c.maxUses) return { error: 'Kode diskon sudah habis dipakai' };
+  if ((c.usedBy || []).includes(username)) return { error: 'Kamu sudah pernah memakai kode ini' };
+  return { coupon: c };
+}
+function couponPrice(base, percent) { return base - Math.floor(base * percent / 100); }
+function couponUpsert({ code, percent, maxUses, active }) {
+  const c = String(code || '').trim().toUpperCase();
+  if (!CODE_RE.test(c)) return { error: 'Kode 3-20 karakter: huruf, angka, atau underscore' };
+  const pct = Number(String(percent === undefined ? '' : percent).replace('%', '').trim());
+  if (!Number.isInteger(pct) || pct < 1 || pct > 100) return { error: 'Diskon harus 1-100 (%)' };
+  const max = maxUses === undefined || maxUses === '' ? 0 : Number(maxUses);
+  if (!Number.isInteger(max) || max < 0 || max > 100000) return { error: 'Batas pakai 0 (tanpa batas) sampai 100000' };
+  db.coupons = db.coupons || [];
+  let cp = couponFind(c);
+  if (cp) {
+    cp.percent = pct; cp.maxUses = max;
+    if (active !== undefined) cp.active = !!active;
+  } else {
+    cp = { code: c, percent: pct, maxUses: max, used: 0, usedBy: [], active: active === undefined ? true : !!active, createdAt: new Date().toISOString() };
+    db.coupons.push(cp);
+  }
+  saveDb();
+  return { coupon: cp };
+}
+
+app.get('/api/coupon/check', auth, (req, res) => {
+  const cr = couponCheck(req.query.code, req.user.username);
+  if (cr.error) return res.status(400).json({ error: cr.error });
+  res.json({ code: cr.coupon.code, percent: cr.coupon.percent });
+});
+app.get('/api/admin/coupons', auth, adminOnly, (req, res) => res.json({ coupons: db.coupons || [] }));
+app.post('/api/admin/coupons', auth, adminOnly, (req, res) => {
+  const r = couponUpsert(req.body || {});
+  if (r.error) return res.status(400).json({ error: r.error });
+  res.json({ coupon: r.coupon });
+});
+app.patch('/api/admin/coupons/:code', auth, adminOnly, (req, res) => {
+  const c = couponFind(req.params.code);
+  if (!c) return res.status(404).json({ error: 'Kode tidak ditemukan' });
+  const b = req.body || {};
+  if (b.active !== undefined) c.active = !!b.active;
+  if (b.percent !== undefined || b.maxUses !== undefined) {
+    const r = couponUpsert({ code: c.code, percent: b.percent !== undefined ? b.percent : c.percent, maxUses: b.maxUses !== undefined ? b.maxUses : c.maxUses, active: c.active });
+    if (r.error) return res.status(400).json({ error: r.error });
+  }
+  saveDb();
+  res.json({ coupon: c });
+});
+app.delete('/api/admin/coupons/:code', auth, adminOnly, (req, res) => {
+  const c = couponFind(req.params.code);
+  if (!c) return res.status(404).json({ error: 'Kode tidak ditemukan' });
+  db.coupons = db.coupons.filter(x => x !== c);
+  saveDb();
+  res.json({ ok: true });
+});
+
 app.post('/api/purchase', auth, async (req, res) => {
   const product = db.products.find(p => p.id === req.body.productId);
   if (!product) return res.status(404).json({ error: 'Produk tidak ditemukan' });
@@ -1225,7 +1317,24 @@ app.post('/api/purchase', auth, async (req, res) => {
     const maxQty = product.rentUnit === 'bulan' ? 12 : 365;
     if (!Number.isInteger(rentQty) || rentQty < 1 || rentQty > maxQty) return res.status(400).json({ error: `Lama sewa 1-${maxQty} ${product.rentUnit === 'bulan' ? 'bulan' : 'hari'}` });
   }
-  const price = (target === variant ? variant.price : product.price) * rentQty;
+  const basePrice = (target === variant ? variant.price : product.price) * rentQty;
+  /* Kode diskon (opsional): dicek dan dihitung sebelum saldo dipotong */
+  let couponUse = null;
+  let price = basePrice;
+  const couponCode = String((req.body && req.body.coupon) || '').trim();
+  if (couponCode) {
+    const cr = couponCheck(couponCode, req.user.username);
+    if (cr.error) return res.status(400).json({ error: cr.error });
+    couponUse = cr.coupon;
+    price = couponPrice(basePrice, couponUse.percent);
+  }
+  const couponInfo = couponUse ? { code: couponUse.code, percent: couponUse.percent, base: basePrice, discount: basePrice - price } : null;
+  const markCoupon = () => {
+    if (!couponUse) return;
+    couponUse.used = (couponUse.used || 0) + 1;
+    couponUse.usedBy = couponUse.usedBy || [];
+    couponUse.usedBy.push(req.user.username);
+  };
 
   /* Produk panel: pembeli menentukan username dan password panelnya sendiri */
   let panelUser = null, panelPass = null;
@@ -1270,7 +1379,7 @@ app.post('/api/purchase', auth, async (req, res) => {
       manual: true, method, status: 'Menunggu pembayaran', reservedLink: link, linkTaken, rentQty, rentUnit: product.rentUnit || 'hari', panelUser, panelPass: panelPass ? enc(panelPass) : null,
       deliveryLink: null, deliveryText: null, createdAt: new Date().toISOString()
     };
-    db.transactions.push(order);
+    order.coupon = couponInfo; markCoupon(); db.transactions.push(order);
     saveDb();
     return res.json({ transaction: publicTrx(order), balance: user.balance });
   }
@@ -1281,7 +1390,7 @@ app.post('/api/purchase', auth, async (req, res) => {
       variantLabel: null, price, type: 'panel', status: 'Diproses', deliveryLink: null, deliveryText: null,
       panelUser, panelPass: enc(panelPass), createdAt: new Date().toISOString()
     };
-    db.transactions.push(ptrx);
+    ptrx.coupon = couponInfo; markCoupon(); db.transactions.push(ptrx);
     saveDb();
     queueProvision(ptrx.id);
     return res.json({ transaction: publicTrx(ptrx), balance: user.balance });
@@ -1297,7 +1406,7 @@ app.post('/api/purchase', auth, async (req, res) => {
       startAt: now.toISOString(), expiresAt: rentExpiry(now, rentQty, product.rentUnit).toISOString(),
       createdAt: now.toISOString()
     };
-    db.transactions.push(srent);
+    srent.coupon = couponInfo; markCoupon(); db.transactions.push(srent);
     saveDb();
     if (!info) {
       notifyOwner(`<b>SEWA BARU, KIRIM AKSES</b>\nProduk: ${esc(itemName)}\nPembeli: ${esc(user.name)} (@${esc(user.username)})\nLama: ${rentQty} ${esc(srent.rentUnit)}\nID: ${esc(srent.id)}\nKirim akses lewat menu Pesanan Menunggu Pengiriman di Dashboard.`);
@@ -1322,7 +1431,7 @@ app.post('/api/purchase', auth, async (req, res) => {
     deliveryText: null,
     createdAt: new Date().toISOString()
   };
-  db.transactions.push(trx);
+  trx.coupon = couponInfo; markCoupon(); db.transactions.push(trx);
   attachDownloads(trx, product);
   saveDb();
 
