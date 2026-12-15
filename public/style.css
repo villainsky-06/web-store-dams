@@ -493,3 +493,13 @@ img.proof.zoom{max-height:80vh;cursor:zoom-out}
 
 /* hidden harus menang atas display:flex di pc-body */
 .pmanage .pc-body[hidden]{display:none}
+
+/* Kartu produk Kelola dibuat lebih ringkas: thumbnail, padding, dan tombol panah lebih kecil */
+.pmanage{padding:10px 12px;margin-top:8px}
+.pmanage .mi{gap:10px}
+.pmanage .mthumb,.pmanage .mthumb .thumb{width:44px;height:44px;border-radius:12px;aspect-ratio:auto}
+.pmanage .mi b{font-size:15px;line-height:1.25}
+.pmanage .mi .muted{font-size:12px;line-height:1.35}
+.pmanage .pc-foot{margin-top:4px}
+.pmanage .pc-toggle{width:38px;height:28px;border-radius:10px}
+.pmanage .pc-toggle .ic{width:16px;height:16px}
