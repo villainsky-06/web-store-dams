@@ -4,7 +4,7 @@
   var cv = document.querySelector('.lg-arc');
   if (!cv) return;
   var ctx = cv.getContext('2d');
-  var W = 0, H = 0, dpr = 1, strikes = [], raf = 0, timer = 0;
+  var LR = {x:0,y:0,w:0,h:0}, W = 0, H = 0, dpr = 1, strikes = [], raf = 0, timer = 0;
   // area logo di dalam canvas (canvas = 128% x 144% dari logo)
   var LX = 0.14 / 1.28, LW = 1 / 1.28, LY = 0.22 / 1.44, LH = 1 / 1.44;
 
@@ -17,6 +17,7 @@
     cv.style.width = (w + px * 2) + 'px'; cv.style.height = (h + py * 2) + 'px';
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     W = w + px * 2; H = h + py * 2;
+    LR = {x: px, y: py, w: w, h: h};
     cv.width = Math.max(1, W * dpr); cv.height = Math.max(1, H * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
@@ -36,28 +37,18 @@
     out.push({ pts: pts, power: power });
     if (power < 0.35) return;
     for (var i = 2; i < pts.length - 1; i++) {
-      if (Math.random() < 0.22) {
+      if (Math.random() < 0.12) {
         var da = rnd(0.5, 1.2) * (Math.random() < 0.5 ? -1 : 1);
         build(pts[i][0], pts[i][1], ang + da, len * rnd(0.3, 0.55), power * 0.55, out);
       }
     }
   }
-  // titik awal di pinggir logo, arah keluar menjauhi pusat
+  // titik awal acak di dalam area logo, arus pendek (tidak keluar dari logo)
   function spawn(){
-    var cx = W * (LX + LW / 2), cy = H * (LY + LH / 2);
-    var t = Math.random(), x, y, ang;
-    var side = Math.random();
-    if (side < 0.38) { x = W * (LX + LW * t); y = H * LY + H * LH * 0.08; ang = -Math.PI / 2 + rnd(-0.9, 0.9); }      // atas
-    else if (side < 0.62) { x = W * (LX + LW * t); y = H * (LY + LH * 0.95); ang = Math.PI / 2 + rnd(-0.9, 0.9); }    // bawah
-    else if (side < 0.82) { x = W * (LX + LW * 0.03); y = H * (LY + LH * rnd(0.2, 0.8)); ang = Math.PI + rnd(-0.8, 0.8); } // kiri
-    else { x = W * (LX + LW * 0.98); y = H * (LY + LH * rnd(0.2, 0.8)); ang = rnd(-0.8, 0.8); }                         // kanan
-    var out = [], len = H * rnd(0.4, 0.8);
+    var x = LR.x + LR.w * rnd(0.15, 0.85), y = LR.y + LR.h * rnd(0.25, 0.75);
+    var ang = rnd(0, Math.PI * 2), out = [], len = LR.h * rnd(0.3, 0.55);
     build(x, y, ang, len, 1, out);
-    strikes.push({ segs: out, born: performance.now(), life: rnd(160, 340) });
-    if (Math.random() < 0.35) { // kadang dua arus sekaligus
-      var o2 = []; build(x + rnd(-8, 8), y + rnd(-4, 4), ang + rnd(-0.6, 0.6), len * rnd(0.6, 1), 0.8, o2);
-      strikes.push({ segs: o2, born: performance.now(), life: rnd(120, 260) });
-    }
+    strikes.push({ segs: out, born: performance.now(), life: rnd(220, 420) });
   }
   function stroke(pts, w, color, blur){
     ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
@@ -66,6 +57,7 @@
   }
   function frame(now){
     ctx.clearRect(0, 0, W, H);
+    ctx.save(); ctx.beginPath(); ctx.rect(LR.x, LR.y, LR.w, LR.h); ctx.clip();
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
     strikes = strikes.filter(function(s){ return now - s.born < s.life; });
@@ -81,16 +73,17 @@
       });
     });
     ctx.globalCompositeOperation = 'source-over';
+    ctx.restore();
     if (strikes.length) raf = requestAnimationFrame(frame);
     else { raf = 0; ctx.clearRect(0, 0, W, H); }
   }
   function loop(){
     if (!document.hidden && W > 0) {
-      var n = Math.random() < 0.4 ? 2 : 1;
+      var n = 3 + Math.floor(Math.random() * 3);
       for (var i = 0; i < n; i++) spawn();
       if (!raf) raf = requestAnimationFrame(frame);
     }
-    timer = setTimeout(loop, rnd(400, 1300));
+    timer = setTimeout(loop, rnd(1100, 2200));
   }
   window.__lgSpark = function(){ spawn(); if(!raf) raf = requestAnimationFrame(frame); };
   size();
