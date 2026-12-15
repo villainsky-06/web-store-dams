@@ -536,31 +536,15 @@ html[data-theme="light"] .bf-text{background:linear-gradient(100deg,#0369a1 0%,#
 html[data-theme="light"] .brand-fx{background:linear-gradient(120deg,rgba(14,165,233,.10),rgba(59,130,246,.05));border-color:rgba(14,165,233,.3)}
 @media (prefers-reduced-motion: reduce){.bf-text,.brand-fx::after,.bf-bar{animation:none}}
 
-/* Logo DAMSSTORE (gambar): karakter melayang pelan, petir berkedip, kilauan melintas */
+/* Logo DAMSSTORE: video 60 fps (latar hitam dibuat transparan dengan blend screen); PNG sebagai cadangan */
 .brand-logo{display:inline-flex;align-items:center;padding:0;background:none;border:0;box-shadow:none;overflow:visible;text-shadow:none;letter-spacing:0;font-size:0}
-.lg-wrap{position:relative;display:inline-block;height:44px;aspect-ratio:1540/526;isolation:isolate}
-@media(min-width:600px){.lg-wrap{height:54px}}
-.lg-wrap img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;user-select:none;pointer-events:none}
-/* Petir: kedipan tidak beraturan seperti listrik yang hidup */
-.lg-base{animation:lgBolt 2.6s steps(1,end) infinite;filter:drop-shadow(0 0 4px rgba(0,229,255,.55))}
-@keyframes lgBolt{
-  0%,100%{filter:drop-shadow(0 0 4px rgba(0,229,255,.55)) brightness(1)}
-  7%{filter:drop-shadow(0 0 9px rgba(0,229,255,.95)) brightness(1.35)}
-  9%{filter:drop-shadow(0 0 3px rgba(0,229,255,.4)) brightness(.92)}
-  31%{filter:drop-shadow(0 0 4px rgba(0,229,255,.55)) brightness(1)}
-  46%{filter:drop-shadow(0 0 12px rgba(56,189,248,1)) brightness(1.5)}
-  48%{filter:drop-shadow(0 0 4px rgba(0,229,255,.55)) brightness(1)}
-  74%{filter:drop-shadow(0 0 8px rgba(0,229,255,.85)) brightness(1.25)}
-  76%{filter:drop-shadow(0 0 4px rgba(0,229,255,.55)) brightness(1)}
-}
-/* Karakter: lapisan hanya bagian kiri (karakter), melayang dan berdenyut */
-.lg-char{clip-path:inset(0 64% 0 0);animation:lgFloat 3.4s ease-in-out infinite;transform-origin:20% 60%}
-@keyframes lgFloat{
-  0%,100%{transform:translateY(0) rotate(0deg)}
-  50%{transform:translateY(-2px) rotate(-.6deg)}
-}
-/* Kilauan: cahaya putih yang melintas, hanya tampak di atas bentuk logo */
-.lg-shine{position:absolute;inset:0;pointer-events:none;background:linear-gradient(100deg,transparent 38%,rgba(255,255,255,.85) 50%,transparent 62%);background-size:300% 100%;background-repeat:no-repeat;mix-blend-mode:screen;-webkit-mask:url(/logo.png) center/contain no-repeat;mask:url(/logo.png) center/contain no-repeat;animation:lgSweep 3.8s ease-in-out infinite}
-@keyframes lgSweep{0%{background-position:150% 0}60%,100%{background-position:-150% 0}}
-html[data-theme="light"] .lg-base{filter:drop-shadow(0 0 3px rgba(3,105,161,.45))}
-@media (prefers-reduced-motion: reduce){.lg-base,.lg-char,.lg-shine{animation:none}}
+.lg-wrap{position:relative;display:inline-block;height:50px;aspect-ratio:507/335;isolation:isolate}
+@media(min-width:600px){.lg-wrap{height:60px}}
+.lg-wrap img,.lg-video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;user-select:none;pointer-events:none}
+.lg-base{transition:visibility .2s}
+.lg-video{display:none;mix-blend-mode:screen}
+.lg-wrap.lg-v .lg-video{display:block}
+.lg-wrap.lg-v .lg-base{visibility:hidden}
+html[data-theme="light"] .lg-video{display:none!important}
+html[data-theme="light"] .lg-wrap.lg-v .lg-base{visibility:visible}
+@media (prefers-reduced-motion: reduce){.lg-video{display:none!important}}

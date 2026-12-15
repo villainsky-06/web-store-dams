@@ -2103,3 +2103,18 @@ document.addEventListener('input', e => {
 })();
 
 window.addEventListener('load', () => fitNames());
+
+
+/* Logo video header: tampilkan begitu siap dan pastikan diputar (muted, loop) */
+(function logoVideo(){
+  const v = document.querySelector('.lg-video');
+  if(!v) return;
+  const wrap = v.parentNode;
+  const show = () => wrap.classList.add('lg-v');
+  v.addEventListener('playing', show);
+  v.addEventListener('canplay', show);
+  v.addEventListener('error', () => wrap.classList.remove('lg-v'));
+  if(v.readyState >= 3) show();
+  const pr = v.play();
+  if(pr && pr.catch) pr.catch(() => {});
+})();
