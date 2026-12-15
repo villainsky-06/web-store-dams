@@ -52,6 +52,7 @@ const S = { config:{storeName:'DAMSSTORE', socials:{}, googleClientId:''}, me:nu
 let adminProducts = [], adminTrx = [], adminTopups = [], adminLoaded = false;
 let navTok = 0;   /* nomor navigasi: kalau menu ditekan berulang, hanya yang terakhir yang dirender */
 let payChoice = null, selVariant = null, buyChoice = 'saldo';
+let adminCoupons = [];
 let panelDraft = {u:'', p:''};
 let rentQtyVal = 1;
 let kelolaTab = 'list';
@@ -211,8 +212,9 @@ async function refresh(){
 }
 async function loadAdmin(){
   if(!isAdmin()) return;
-  const [p, t, tp] = await Promise.all([api('/api/admin/products'), api('/api/admin/transactions'), api('/api/admin/topups')]);
+  const [p, t, tp, cp] = await Promise.all([api('/api/admin/products'), api('/api/admin/transactions'), api('/api/admin/topups'), api('/api/admin/coupons')]);
   adminProducts = p.products;
+  adminCoupons = cp.coupons;
   adminTrx = t.transactions;
   adminTopups = tp.topups;
   adminLoaded = true;
@@ -409,6 +411,7 @@ async function go(r, p = null, opts = {}){
   } else {
     route = r; param = p;
   }
+  if(route !== 'detail') window.__coupon = null;
   if(route === 'pay') window.__proof = null;
   if(route === 'detail') selVariant = null;
   if(route !== 'detail'){ buyChoice = 'saldo'; rentQtyVal = 1; }
@@ -575,6 +578,32 @@ function syncDock(){
   document.querySelectorAll('#dockItems .nav-item').forEach(b => b.classList.toggle('on', b.dataset.go === key));
   moveDock(dockEl(key));
 }
+/* ===== Kode diskon ===== */
+function couponBoxHTML(p, sel){
+  const c = window.__coupon;
+  const base = (sel ? sel.price : p.price) * (p.type === 'sewa' ? rentQtyVal : 1);
+  let note = '';
+  if(c){
+    const after = base - Math.floor(base * c.percent / 100);
+    note = `<p class="muted small coupon-note">Diskon ${c.percent}% (${esc(c.code)}): <s>${rp(base)}</s> <b>${rp(after)}</b> <button type="button" class="btn ghost small" data-act="coupon-clear">Hapus</button></p>`;
+  }
+  return `<div class="coupon-box"><div class="coupon-in"><input id="couponInput" placeholder="Punya kode diskon?" value="${esc(c ? c.code : '')}" autocomplete="off"><button type="button" class="btn ghost small" data-act="coupon-apply">Pakai</button></div>${note}</div>`;
+}
+function couponAdminHTML(){
+  const list = adminCoupons || [];
+  return `
+    <section class="glass" data-anim style="padding:14px;margin-top:8px">
+      <b>Kode diskon</b>
+      <div class="muted small">Pembeli memasukkan kode di halaman produk untuk mendapat potongan. Bisa juga diatur lewat Telegram: /code KODE DISKON% [batas]</div>
+      <form id="couponForm" class="row-in" style="margin-top:10px">
+        <label class="field" style="flex:1">Kode<input name="code" required maxlength="20" placeholder="HEMAT10" style="text-transform:uppercase"></label>
+        <label class="field" style="flex:1">Diskon (%)<input name="percent" type="number" min="1" max="100" required></label>
+        <label class="field" style="flex:1">Batas pakai (0 = tanpa batas)<input name="maxUses" type="number" min="0" value="0"></label>
+        <button class="btn small" type="submit">Simpan kode</button>
+      </form>
+      ${list.map(c => `<div class="coupon-item"><div><b>${esc(c.code)}</b> · ${c.percent}% · ${c.used || 0}${c.maxUses ? '/' + c.maxUses : ''} dipakai · <span class="${c.active ? 'ok-t' : 'muted'}">${c.active ? 'Aktif' : 'Nonaktif'}</span></div><div class="coupon-acts"><button class="btn ghost small" data-act="coupon-toggle" data-c="${esc(c.code)}" data-on="${c.active ? '0' : '1'}">${c.active ? 'Nonaktifkan' : 'Aktifkan'}</button><button class="icon-btn danger" data-act="coupon-del" data-c="${esc(c.code)}" title="Hapus kode">${ic('trash')}</button></div></div>`).join('') || '<div class="muted small" style="margin-top:8px">Belum ada kode diskon.</div>'}
+    </section>`;
+}
 /* Status buka/tutup kartu produk di Kelola (tetap saat daftar di-render ulang) */
 function pcOpen(id){ return !!(window.__pcOpen && window.__pcOpen.has(id)); }
 function renderNav(){
@@ -737,6 +766,7 @@ function viewDetail(){
           <div class="methods">${buyMethods().map(m => `<button type="button" class="method ${m.id === buyChoice ? 'on' : ''}" data-act="buymethod" data-m="${esc(m.id)}"><b>${esc(m.label)}</b><small>${m.id === 'saldo' ? rp(S.me.balance) : esc(m.sub)}</small></button>`).join('')}</div>
         </div>
         <p class="muted small">${buyChoice === 'saldo' ? `Saldo kamu: ${rp(S.me.balance)}. Produk file dikirim otomatis setelah pembelian.` : 'Setelah transfer, tekan "Saya sudah bayar". Produk dikirim setelah admin memverifikasi pembayaran.'}</p>
+        ${couponBoxHTML(p, sel)}
         <button class="btn full" data-act="buy" data-p="${esc(p.id)}" data-v="${sel ? esc(sel.id) : ''}" data-m="${esc(buyChoice)}" ${cur.inStock ? '' : 'disabled'}>${ic('cart')} ${cur.inStock ? (buyChoice === 'saldo' ? 'Beli Sekarang' : 'Lanjut ke pembayaran') : 'Stok Habis'}</button>
       </div>
     </section>`;
@@ -1186,6 +1216,7 @@ function viewKelola(){
       </div>
       <div class="muted small">Berlaku untuk pembelian baru. Pesanan yang sudah ada tetap memakai batas saat dibeli.</div>
     </form>
+    ${couponAdminHTML()}
     <h3 class="sub" data-anim>Kategori (${cats.length})</h3>
     ${cats.length > 1 ? '<p class="muted small" data-anim>Tahan ikon titik-titik di kiri, lalu geser naik atau turun untuk mengubah urutan. Urutan ini juga dipakai di katalog toko.</p>' : ''}
     <form id="catForm" class="glass inline" data-anim style="padding:14px;margin-top:8px">
@@ -1385,15 +1416,16 @@ async function buy(id, variantId, method){
   }
   if(method && method !== 'saldo'){
     try{
-      const r = await api('/api/purchase', {method:'POST', body:{productId:id, variantId: variantId || undefined, method, ...panelBody, ...rentBody}});
+      const r = await api('/api/purchase', {method:'POST', body:{productId:id, variantId: variantId || undefined, method, coupon: window.__coupon ? window.__coupon.code : undefined, ...panelBody, ...rentBody}});
       await refresh();
       toast('Pesanan dibuat, selesaikan pembayaran');
       return go('pay', r.transaction.id);
     }catch(e){ toast(e.message); return; }
   }
   try{
-    const r = await api('/api/purchase', {method:'POST', body:{productId:id, variantId: variantId || undefined, ...panelBody, ...rentBody}});
+    const r = await api('/api/purchase', {method:'POST', body:{productId:id, variantId: variantId || undefined, coupon: window.__coupon ? window.__coupon.code : undefined, ...panelBody, ...rentBody}});
     panelDraft = {u:'', p:''};
+    window.__coupon = null;
     await refresh();
     if(r.transaction.deliveryLink){
       toast('Pembelian sukses, produk sudah dikirim');
@@ -1613,6 +1645,29 @@ document.addEventListener('click', async e => {
         card.querySelector('.pc-toggle').setAttribute('aria-expanded', String(open));
         if(open) window.__pcOpen.add(id); else window.__pcOpen.delete(id);
         return;
+      }
+      if(a === 'coupon-apply'){
+        const code = (document.getElementById('couponInput')?.value || '').trim();
+        if(!code) return toast('Isi kode diskon dulu');
+        try{
+          const r = await api('/api/coupon/check?code=' + encodeURIComponent(code));
+          window.__coupon = {code: r.code, percent: r.percent};
+          toast(`Diskon ${r.percent}% diterapkan`);
+          render();
+        }catch(e){ window.__coupon = null; toast(e.message); render(); }
+        return;
+      }
+      if(a === 'coupon-clear'){ window.__coupon = null; render(); return; }
+      if(a === 'coupon-toggle'){
+        await api('/api/admin/coupons/' + encodeURIComponent(actEl.dataset.c), {method:'PATCH', body:{active: actEl.dataset.on === '1'}});
+        toast('Status kode diperbarui');
+        return reload();
+      }
+      if(a === 'coupon-del'){
+        if(!confirm('Hapus kode ' + actEl.dataset.c + '?')) return;
+        await api('/api/admin/coupons/' + encodeURIComponent(actEl.dataset.c), {method:'DELETE'});
+        toast('Kode dihapus');
+        return reload();
       }
       if(a === 'otp-resend') return resendOtp();
       if(a === 'otp-back') return backFromOtp();
@@ -1896,6 +1951,11 @@ document.addEventListener('submit', async e => {
     if(f.classList.contains('linkform')){
       await api('/api/admin/products/' + f.dataset.link, {method:'PATCH', body:{links: fd.links || ''}});
       toast('Daftar link disimpan');
+      return reload();
+    }
+    if(f.id === 'couponForm'){
+      await api('/api/admin/coupons', {method:'POST', body:{code: fd.code, percent: fd.percent, maxUses: fd.maxUses}});
+      toast('Kode diskon disimpan');
       return reload();
     }
     if(f.classList.contains('fileren')){
