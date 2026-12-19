@@ -224,7 +224,7 @@ async function loadAdmin(){
 }
 /* Tanda ringan isi data admin, untuk tahu apakah halaman perlu digambar ulang setelah data segar tiba */
 function adminSig(){
-  return JSON.stringify([adminProducts.map(p => ({...p, img: p.img ? p.img.length : 0})), adminTrx, adminTopups]);
+  return JSON.stringify([adminProducts.map(p => ({...p, img: p.img || 0})), adminTrx, adminTopups]);
 }
 async function reload(){
   await refresh();
