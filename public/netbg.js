@@ -21,17 +21,18 @@
     W = window.innerWidth; H = window.innerHeight;
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    var n = Math.round(Math.min(W < 700 ? 36 : 64, Math.max(30, W * H / 11000)));
+    var n = Math.round(Math.min(64, Math.max(34, W * H / 11000)));
     while(pts.length < n) pts.push(mk(pts.length));
     pts.length = n;
   }
-  function draw(move){
+  function draw(move, f){
+    f = f || 1;
     ctx.clearRect(0, 0, W, H);
     var i, j, p, q, dx, dy, a, k, d, order, seen = {}, key, maxD = Math.max(W, H) * .62;
     for(i = 0; i < pts.length; i++){
       p = pts[i];
       if(move){
-        p.x += p.vx; p.y += p.vy;
+        p.x += p.vx * f; p.y += p.vy * f;
         if(p.x < -30) p.x = W + 30; else if(p.x > W + 30) p.x = -30;
         if(p.y < -30) p.y = H + 30; else if(p.y > H + 30) p.y = -30;
       }
@@ -69,8 +70,13 @@
     }
   }
   var last = 0;
-  function loop(t){ raf = requestAnimationFrame(loop); if(t - last < 33) return; last = t; if(!document.documentElement.classList.contains('theme-switching')) draw(true); }
-  function start(){ if(!raf && !reduce) raf = requestAnimationFrame(loop); }
+  /* 60 fps penuh: gerak dihitung dari selisih waktu antar frame, jadi kecepatan tetap sama di layar 60/90/120 Hz dan tetap halus saat frame sempat turun */
+  function loop(t){
+    raf = requestAnimationFrame(loop);
+    var f = last ? Math.min(3, (t - last) / 16.667) : 1; last = t;
+    if(!document.documentElement.classList.contains('theme-switching')) draw(true, f);
+  }
+  function start(){ if(!raf && !reduce){ last = 0; raf = requestAnimationFrame(loop); } }
   function stop(){ if(raf){ cancelAnimationFrame(raf); raf = 0; } }
   color(); size(); draw(false); start();
   window.addEventListener('resize', function(){ size(); draw(false); });

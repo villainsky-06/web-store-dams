@@ -237,7 +237,7 @@ let lenis = null;
 function initSmooth(){
   if(typeof Lenis === 'undefined') return;
   lenis = new Lenis({ duration: 1.15, smoothWheel: true });
-  if(window.gsap){ gsap.ticker.add(t => lenis.raf(t * 1000)); gsap.ticker.lagSmoothing(0); }
+  if(window.gsap){ gsap.config({force3D:true}); gsap.ticker.add(t => lenis.raf(t * 1000)); gsap.ticker.lagSmoothing(0); }
   else { const loop = t => { lenis.raf(t); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
 }
 /* Loncat ke atas seketika saat halaman sedang transparan (tidak terlihat), supaya tidak ada gerakan scroll saat isi berganti */
@@ -247,7 +247,7 @@ function fadeInPage(){
   const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   if(!window.gsap || reduce) return;
   gsap.killTweensOf(app);
-  gsap.fromTo(app, {opacity:0, y:14}, {opacity:1, y:0, duration:.5, ease:'power3.out', clearProps:'opacity,transform'});
+  gsap.fromTo(app, {opacity:0, y:8}, {opacity:1, y:0, duration:.6, ease:'power3.out', force3D:true, clearProps:'opacity,transform'});
 }
 /* Angka dashboard bergerak naik dari 0 sampai nilai sebenarnya */
 let countTweens = [];
@@ -276,7 +276,7 @@ function enterItems(sel){
   const vh = window.innerHeight || 800;
   const els = [...document.querySelectorAll(sel)].filter(el => el.getBoundingClientRect().top < vh * 1.05);
   if(!els.length) return;
-  gsap.fromTo(els, {y:26, opacity:0}, {y:0, opacity:1, duration:.75, stagger:{amount:Math.min(.4, els.length * .05)}, ease:'power3.out', clearProps:'transform,opacity', overwrite:'auto'});
+  gsap.fromTo(els, {y:30, opacity:0}, {y:0, opacity:1, duration:1, stagger:{amount:Math.min(.5, els.length * .06)}, ease:'expo.out', force3D:true, clearProps:'transform,opacity', overwrite:'auto'});
 }
 /* Bintang acak di latar splash: posisi, ukuran, dan kecepatan kedip berbeda-beda */
 function buildStars(el, n){
@@ -356,7 +356,7 @@ function leavePage(){
   const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   if(!window.gsap || reduce || !app.firstElementChild) return Promise.resolve();
   gsap.killTweensOf(app);
-  return new Promise(res => gsap.to(app, {opacity:0, y:-10, duration:.18, ease:'power2.in', onComplete:res}));
+  return new Promise(res => gsap.to(app, {opacity:0, y:-6, duration:.2, ease:'power2.inOut', force3D:true, onComplete:res}));
 }
 /* Slider Produk Populer: bergerak pelan kanan ke kiri, tapi bisa di-scroll / digeser user (sentuh, mouse drag, trackpad) */
 let mqRaf = 0;
