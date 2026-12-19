@@ -500,7 +500,9 @@ async function handleTgMessage(m) {
     }
     const r = couponUpsert({ code, percent: parts[2], maxUses: parts[3], active: true });
     if (r.error) return reply(r.error + '\nFormat: /code KODE DISKON% [batas]\nContoh: /code HEMAT10 10 50');
-    return reply(`Kode ${r.coupon.code} diatur: diskon ${r.coupon.percent}%, batas ${r.coupon.maxUses || 'tanpa batas'}, status AKTIF.`);
+    notifyCoupon(r.coupon, r.isNew);
+    const sc = couponScopeText(r.coupon);
+    return reply(`Kode ${r.coupon.code} diatur: diskon ${r.coupon.percent}%, batas ${r.coupon.maxUses || 'tanpa batas'}, ${sc.label.toLowerCase()}: ${sc.value}, status AKTIF.`);
   }
   if (text.startsWith('/backup')) {
     if (!isOwner) return reply('Perintah ini khusus owner.');
@@ -1283,16 +1285,52 @@ function couponFind(code) {
   const c = String(code || '').trim().toUpperCase();
   return (db.coupons || []).find(x => x.code === c) || null;
 }
-function couponCheck(code, username) {
+function couponAppliesTo(c, product) {
+  const scope = c.scope || 'all';
+  if (scope === 'all' || !product) return true;
+  if (scope === 'product') return (c.productIds || []).includes(product.id);
+  if (scope === 'category') {
+    const pc = String(product.cat || '').toLowerCase();
+    return (c.cats || []).some(x => String(x).toLowerCase() === pc);
+  }
+  return true;
+}
+function couponCheck(code, username, product) {
   const c = couponFind(code);
   if (!c) return { error: 'Kode diskon tidak ditemukan' };
   if (!c.active) return { error: 'Kode diskon sedang tidak aktif' };
   if (c.maxUses > 0 && (c.used || 0) >= c.maxUses) return { error: 'Kode diskon sudah habis dipakai' };
   if ((c.usedBy || []).includes(username)) return { error: 'Kamu sudah pernah memakai kode ini' };
+  if (product && !couponAppliesTo(c, product)) {
+    return { error: c.scope === 'category' ? 'Kode diskon ini tidak berlaku untuk kategori produk ini' : 'Kode diskon ini tidak berlaku untuk produk ini' };
+  }
   return { coupon: c };
 }
 function couponPrice(base, percent) { return base - Math.floor(base * percent / 100); }
-function couponUpsert({ code, percent, maxUses, active }) {
+/* Rincian cakupan kode untuk notifikasi: produk / kategori yang tercantum diskon */
+function couponScopeText(c) {
+  const scope = c.scope || 'all';
+  if (scope === 'product') {
+    const names = (c.productIds || []).map(id => (db.products.find(p => p.id === id) || {}).name).filter(Boolean);
+    return { label: 'Produk yang tercantum diskon', value: names.length ? names.join(', ') : '-' };
+  }
+  if (scope === 'category') return { label: 'Kategori yang tercantum diskon', value: (c.cats || []).length ? c.cats.join(', ') : '-' };
+  return { label: 'Berlaku untuk', value: 'Semua produk' };
+}
+function notifyCoupon(c, isNew) {
+  try {
+    const sc = couponScopeText(c);
+    notifyChannel(
+      `<b>${isNew ? 'KODE PROMO BARU' : 'KODE PROMO DIPERBARUI'}</b>\n` +
+      `Store: ${esc(STORE_NAME)}\n` +
+      `Kode Promo: ${esc(c.code)}\n` +
+      `Diskon: ${c.percent}%\n` +
+      `${sc.label}: ${esc(sc.value)}\n` +
+      `Batas Pakai: ${c.maxUses ? c.maxUses + 'x' : 'Tanpa batas'}`
+    ).catch(e => console.error('[promo] notif gagal:', e.message));
+  } catch (e) { console.error('[promo] notif gagal:', e.message); }
+}
+function couponUpsert({ code, percent, maxUses, active, scope, productIds, cats }) {
   const c = String(code || '').trim().toUpperCase();
   if (!CODE_RE.test(c)) return { error: 'Kode 3-20 karakter: huruf, angka, atau underscore' };
   const pct = Number(String(percent === undefined ? '' : percent).replace('%', '').trim());
@@ -1301,38 +1339,57 @@ function couponUpsert({ code, percent, maxUses, active }) {
   if (!Number.isInteger(max) || max < 0 || max > 100000) return { error: 'Batas pakai 0 (tanpa batas) sampai 100000' };
   db.coupons = db.coupons || [];
   let cp = couponFind(c);
+  /* Cakupan diskon: all (semua produk), product (produk tertentu), category (kategori tertentu) */
+  let sc = scope === undefined ? (cp ? cp.scope || 'all' : 'all') : String(scope);
+  if (!['all', 'product', 'category'].includes(sc)) return { error: 'Cakupan diskon tidak valid' };
+  let pids = cp ? cp.productIds || [] : [], cs = cp ? cp.cats || [] : [];
+  if (productIds !== undefined) pids = [...new Set((Array.isArray(productIds) ? productIds : []).map(String))].filter(id => db.products.some(p => p.id === id));
+  if (cats !== undefined) {
+    cs = [...new Set((Array.isArray(cats) ? cats : []).map(x => String(x).trim()))]
+      .map(x => (db.categories || []).find(k => k.toLowerCase() === x.toLowerCase()) || (db.products.find(p => String(p.cat).toLowerCase() === x.toLowerCase()) || {}).cat)
+      .filter(Boolean);
+  }
+  if (sc === 'product' && !pids.length) return { error: 'Pilih minimal 1 produk untuk diskon per produk' };
+  if (sc === 'category' && !cs.length) return { error: 'Pilih minimal 1 kategori untuk diskon per kategori' };
+  if (sc === 'product') cs = []; else if (sc === 'category') pids = []; else { pids = []; cs = []; }
+  const isNew = !cp;
   if (cp) {
     cp.percent = pct; cp.maxUses = max;
+    cp.scope = sc; cp.productIds = pids; cp.cats = cs;
     if (active !== undefined) cp.active = !!active;
   } else {
-    cp = { code: c, percent: pct, maxUses: max, used: 0, usedBy: [], active: active === undefined ? true : !!active, createdAt: new Date().toISOString() };
+    cp = { code: c, percent: pct, maxUses: max, scope: sc, productIds: pids, cats: cs, used: 0, usedBy: [], active: active === undefined ? true : !!active, createdAt: new Date().toISOString() };
     db.coupons.push(cp);
   }
   saveDb();
-  return { coupon: cp };
+  return { coupon: cp, isNew };
 }
 
 app.get('/api/coupon/check', auth, (req, res) => {
-  const cr = couponCheck(req.query.code, req.user.username);
+  const prod = req.query.productId ? db.products.find(p => p.id === req.query.productId) : null;
+  const cr = couponCheck(req.query.code, req.user.username, prod);
   if (cr.error) return res.status(400).json({ error: cr.error });
-  res.json({ code: cr.coupon.code, percent: cr.coupon.percent });
+  res.json({ code: cr.coupon.code, percent: cr.coupon.percent, scope: cr.coupon.scope || 'all' });
 });
 app.get('/api/admin/coupons', auth, adminOnly, (req, res) => res.json({ coupons: db.coupons || [] }));
 app.post('/api/admin/coupons', auth, adminOnly, (req, res) => {
   const r = couponUpsert(req.body || {});
   if (r.error) return res.status(400).json({ error: r.error });
+  if (r.coupon.active) notifyCoupon(r.coupon, r.isNew);
   res.json({ coupon: r.coupon });
 });
 app.patch('/api/admin/coupons/:code', auth, adminOnly, (req, res) => {
   const c = couponFind(req.params.code);
   if (!c) return res.status(404).json({ error: 'Kode tidak ditemukan' });
   const b = req.body || {};
+  const wasActive = c.active;
   if (b.active !== undefined) c.active = !!b.active;
   if (b.percent !== undefined || b.maxUses !== undefined) {
     const r = couponUpsert({ code: c.code, percent: b.percent !== undefined ? b.percent : c.percent, maxUses: b.maxUses !== undefined ? b.maxUses : c.maxUses, active: c.active });
     if (r.error) return res.status(400).json({ error: r.error });
   }
   saveDb();
+  if (c.active && !wasActive) notifyCoupon(c, false);
   res.json({ coupon: c });
 });
 app.delete('/api/admin/coupons/:code', auth, adminOnly, (req, res) => {
@@ -1368,7 +1425,7 @@ app.post('/api/purchase', auth, async (req, res) => {
   let price = basePrice;
   const couponCode = String((req.body && req.body.coupon) || '').trim();
   if (couponCode) {
-    const cr = couponCheck(couponCode, req.user.username);
+    const cr = couponCheck(couponCode, req.user.username, product);
     if (cr.error) return res.status(400).json({ error: cr.error });
     couponUse = cr.coupon;
     price = couponPrice(basePrice, couponUse.percent);
