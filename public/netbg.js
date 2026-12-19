@@ -21,7 +21,7 @@
     W = window.innerWidth; H = window.innerHeight;
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    var n = Math.round(Math.min(64, Math.max(34, W * H / 11000)));
+    var n = Math.round(Math.min(W < 700 ? 36 : 64, Math.max(30, W * H / 11000)));
     while(pts.length < n) pts.push(mk(pts.length));
     pts.length = n;
   }
@@ -68,7 +68,8 @@
       ctx.beginPath(); ctx.arc(p.x, p.y, light ? p.r * .8 : p.r, 0, 6.2832); ctx.fill();
     }
   }
-  function loop(){ if(!document.documentElement.classList.contains('theme-switching')) draw(true); raf = requestAnimationFrame(loop); }
+  var last = 0;
+  function loop(t){ raf = requestAnimationFrame(loop); if(t - last < 33) return; last = t; if(!document.documentElement.classList.contains('theme-switching')) draw(true); }
   function start(){ if(!raf && !reduce) raf = requestAnimationFrame(loop); }
   function stop(){ if(raf){ cancelAnimationFrame(raf); raf = 0; } }
   color(); size(); draw(false); start();
