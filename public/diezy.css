@@ -54,8 +54,7 @@ html[data-theme=light] .glass{background:linear-gradient(145deg,rgba(255,255,255
 .neon{text-shadow:none;color:var(--neon)}
 .muted{color:var(--muted)}
 .mono{font-family:var(--mono)}
-.title{font-size:clamp(21px,5.4vw,30px);font-weight:800;letter-spacing:-.015em;margin:28px 0 14px;padding-bottom:13px;
-  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='76' height='8' viewBox='0 0 76 8'%3E%3Cpath d='M1 3C20 1 50 5 75 2' stroke='%230ea5e9' stroke-width='2.6' fill='none' stroke-linecap='round'/%3E%3Cpath d='M3 6.2C25 4 55 7.2 72 5' stroke='%230ea5e9' stroke-width='2' fill='none' stroke-linecap='round' opacity='.75'/%3E%3C/svg%3E") left bottom/76px 8px no-repeat}
+.title{font-size:clamp(21px,5.4vw,30px);font-weight:800;letter-spacing:-.015em;margin:28px 0 14px}
 .sub{font-size:16px;font-weight:700}
 .kicker{font:700 12.5px var(--mono);letter-spacing:.26em;text-transform:uppercase;color:#22b8ea;margin:26px 0 0}
 html[data-theme=light] .kicker{color:#0284c7}
