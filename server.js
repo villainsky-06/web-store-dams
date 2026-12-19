@@ -664,6 +664,7 @@ app.use((req, res, next) => {
     res.setHeader('Vary', 'Accept-Encoding');
     res.removeHeader('Content-Length');
     gz.on('data', c => w(c));
+    gz.on('drain', () => res.emit('drain')); /* teruskan sinyal drain agar pipe() tidak macet */
     gz.on('end', () => e());
   };
   res.write = (chunk, enc, cb) => { if (!decided) decide(); return gz ? gz.write(chunk, enc, cb) : w(chunk, enc, cb); };
