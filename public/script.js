@@ -19,6 +19,7 @@ const ICONS = {
   back:'<path d="M19 12H5M12 19l-7-7 7-7"/>',
   cart:'<circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6"/>',
   chevron:'<path d="m6 9 6 6 6-6"/>',
+  arrow:'<path d="M5 12h14M13 6l6 6-6 6"/>',
   check:'<path d="M20 6 9 17l-5-5"/>',
   x:'<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
   download:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
@@ -299,11 +300,28 @@ function runSplash(){
 function applyTheme(t, animate){
   const apply = () => {
     document.documentElement.dataset.theme = t;
-    $('#themeBtn').innerHTML = ic(t === 'dark' ? 'sun' : 'moon');
+    $('#themeBtn').innerHTML = ic(t === 'dark' ? 'moon' : 'sun');
   };
   const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   if(!animate || reduce){ apply(); return; }
-  if(document.startViewTransition){ document.startViewTransition(apply); return; }
+  if(document.startViewTransition){
+    /* Tema baru menyebar membulat dari tombol ganti tema ke seluruh layar.
+       Selama transisi: semua transisi CSS lain dimatikan, video dan latar jaringan dijeda agar mulus. */
+    const root = document.documentElement, btn = $('#themeBtn'), rc = btn ? btn.getBoundingClientRect() : null;
+    const x = rc ? rc.left + rc.width / 2 : innerWidth / 2, y = rc ? rc.top + rc.height / 2 : 0;
+    const end = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    const vids = Array.from(document.querySelectorAll('video')).filter(v => !v.paused);
+    vids.forEach(v => v.pause());
+    root.classList.add('theme-switching');
+    const vt = document.startViewTransition(apply);
+    const done = () => { root.classList.remove('theme-switching'); vids.forEach(v => v.play().catch(() => {})); };
+    vt.ready.then(() => root.animate(
+      {clipPath: ['circle(0px at ' + x + 'px ' + y + 'px)', 'circle(' + end + 'px at ' + x + 'px ' + y + 'px)']},
+      {duration: 900, easing: 'cubic-bezier(.33,.0,.2,1)', pseudoElement: '::view-transition-new(root)'}
+    )).catch(() => {});
+    vt.finished.then(done, done);
+    return;
+  }
   const root = document.documentElement;
   root.classList.add('theme-fade');
   apply();
@@ -547,7 +565,7 @@ function renderHeader(){
   bal.innerHTML = logged ? `<span class="pl">Saldo </span><span class="bal-val" data-go="topup">${balHidden ? '••••••' : rp(S.me.balance)}</span><button class="bal-eye" data-act="bal-toggle" aria-label="${balHidden ? 'Tampilkan saldo' : 'Sembunyikan saldo'}">${ic(balHidden ? 'eye' : 'eyeOff')}</button>` : '';
   $('#logoutBtn').style.display = logged ? '' : 'none';
   $('#logoutBtn').innerHTML = ic('logout');
-  $('#themeBtn').innerHTML = ic(theme() === 'dark' ? 'sun' : 'moon');
+  $('#themeBtn').innerHTML = ic(theme() === 'dark' ? 'moon' : 'sun');
 }
 
 /* Dock: semua item sama besar. Lingkaran penanda bergeser halus ke item yang aktif. */
@@ -725,10 +743,18 @@ function viewHome(){
   return `
     ${banner()}
     <section class="hero glass" data-anim>
-      <span class="tag">${ic('sparkle')} Toko Digital Terpercaya</span>
-      <h1>Selamat datang di <span class="neon" id="fxScr">DAMSSTORE</span></h1>
+      <span class="status-pill"><i></i>Toko Digital Terpercaya</span>
+      <h1>Selamat datang di <span class="hl" id="fxScr">DAMSSTORE</span></h1>
       <p class="fx-type" id="fxType" data-text="Temukan produk digital pilihanmu: bot, script, top up, akun premium, dan lainnya.">Temukan produk digital pilihanmu: bot, script, top up, akun premium, dan lainnya.</p>
-      <button class="btn" data-go="produk">${ic('cart')} Belanja Sekarang</button>
+      <div class="hero-cta">
+        <button class="btn" data-go="produk">${ic('cart')} Belanja Sekarang ${ic('arrow')}</button>
+        <button class="btn ghost" data-go="topup">${ic('wallet')} Top Up Saldo</button>
+      </div>
+      <ul class="checks">
+        <li>${ic('check')} Produk digital lengkap</li>
+        <li>${ic('check')} Bayar via QRIS &amp; saldo</li>
+        <li>${ic('check')} Riwayat pesanan tersimpan</li>
+      </ul>
     </section>
     ${searchHTML()}
     ${popularHTML()}
@@ -780,32 +806,36 @@ function viewDetail(){
     </section>`;
 }
 
+/* Bingkai kartu login/daftar (hanya tampilan) */
+function authShell(inner){
+  const name = esc(S.config.storeName || 'DAMSSTORE');
+  return `
+    <button class="back-pill" type="button" data-go="home">${ic('back')} Home</button>
+    <section class="auth glass" data-anim>
+      <div class="auth-head"><span class="auth-brand"><i class="dot"></i>${name}</span><span class="auth-badge">${ic('shield')} SECURE</span></div>
+      <div class="auth-logo"><img src="/logo.png" alt="${name}"></div>
+      <div class="auth-body">${inner}</div>
+    </section>`;
+}
 function viewLogin(){
   if(authStep === 'otp' && authPend){
     const isReg = authPend.purpose === 'register';
-    return `
-    <section class="auth glass" data-anim>
-      <div class="brandmini">DAMS<span>STORE</span></div>
-      <h2 class="sub" style="text-align:center">Masukkan kode OTP</h2>
-      <p class="muted" style="text-align:center;font-size:14px;margin-top:6px">Kode 6 digit sudah dikirim ke <b>${esc(authPend.maskedEmail)}</b></p>
+    return authShell(`
+      <div class="auth-title"><span class="auth-ico">${ic('lock')}</span><div><h2>Masukkan kode OTP</h2><p class="muted">Kode 6 digit sudah dikirim ke <b>${esc(authPend.maskedEmail)}</b></p></div></div>
       <form id="otpForm" class="form">
         <label class="field">Kode OTP<input class="otp-input" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required placeholder="------"></label>
         ${authErr ? `<div class="err">${esc(authErr)}</div>` : ''}
-        <button class="btn full" type="submit">${ic('lock')} ${isReg ? 'Verifikasi & Daftar' : 'Verifikasi & Masuk'}</button>
+        <button class="btn full" type="submit">${isReg ? 'Verifikasi & Daftar' : 'Verifikasi & Masuk'} ${ic('arrow')}</button>
       </form>
       <div class="otp-row">
         <button class="back" type="button" data-act="otp-back">${ic('back')} Ubah data</button>
         <button class="back" type="button" id="resendBtn" data-act="otp-resend" ${otpCooldown > 0 ? 'disabled' : ''}>${otpCooldown > 0 ? `Kirim ulang (${otpCooldown}s)` : 'Kirim ulang kode'}</button>
-      </div>
-    </section>`;
+      </div>`);
   }
   const isReg = authMode === 'register';
   const hasGoogle = !!S.config.googleClientId;
-  return `
-    <section class="auth glass" data-anim>
-      <div class="brandmini">DAMS<span>STORE</span></div>
-      <p class="muted" style="text-align:center;margin-top:10px;font-size:14px">${pending ? 'Silakan masuk untuk melanjutkan.' : 'Masuk untuk mengakses akunmu.'}</p>
-      ${hasGoogle ? `<button class="btn google full" data-act="google" style="margin-top:18px">${GOOGLE_G} Lanjutkan dengan Google</button><div class="divider">atau</div>` : ''}
+  return authShell(`
+      <div class="auth-title"><span class="auth-ico">${ic('lock')}</span><div><h2>${isReg ? 'Buat akun baru' : 'Selamat datang'}</h2><p class="muted">${pending ? 'Silakan masuk untuk melanjutkan.' : 'Masuk untuk mengakses akunmu.'}</p></div></div>
       <div class="tabs">
         <button class="${!isReg ? 'on' : ''}" data-act="authmode" data-m="login">Masuk</button>
         <button class="${isReg ? 'on' : ''}" data-act="authmode" data-m="register">Daftar</button>
@@ -818,10 +848,10 @@ function viewLogin(){
           <label class="field">Email atau username<input name="identifier" required autocomplete="username"></label>`}
         <label class="field">Password<input name="password" type="password" required minlength="${isReg ? 8 : 1}" autocomplete="${isReg ? 'new-password' : 'current-password'}"></label>
         ${authErr ? `<div class="err">${esc(authErr)}</div>` : ''}
-        <button class="btn full" type="submit">${ic('lock')} ${isReg ? 'Kirim Kode OTP' : 'Masuk'}</button>
+        <button class="btn full" type="submit">${isReg ? 'Kirim Kode OTP' : 'Masuk'} ${ic('arrow')}</button>
       </form>
-      ${isReg ? '<p class="hint">Kode verifikasi dikirim lewat email untuk pendaftaran akun baru.</p>' : ''}
-    </section>`;
+      ${hasGoogle ? `<div class="divider">atau</div><button class="btn google full" data-act="google">${GOOGLE_G} Lanjutkan dengan Google</button>` : ''}
+      ${isReg ? '<p class="hint">Kode verifikasi dikirim lewat email untuk pendaftaran akun baru.</p>' : ''}`);
 }
 
 function viewRiwayat(){
@@ -1053,14 +1083,16 @@ function viewDashboard(){
   const rentals = adminTrx.filter(t => t.type === 'sewa' && t.expiresAt);
   const waitTop = adminTopups.filter(t => ['pending','verifying'].includes(t.status)).sort((a, b) => (a.status === 'verifying' ? 0 : 1) - (b.status === 'verifying' ? 0 : 1));
   return `
+    <p class="kicker" data-anim>Ringkasan Toko</p>
     <h2 class="title" data-anim>Dashboard Admin</h2>
+    <div class="live-row" data-anim><span class="live-pill"><i></i>ONLINE</span><span class="mono">Admin: ${esc(S.me?.username || '-')}</span></div>
     <div class="stats">
-      <div class="glass stat" data-anim><span data-count="${adminProducts.length}">${adminProducts.length}</span><small>Total Produk</small></div>
-      <div class="glass stat" data-anim><span data-count="${ready}">${ready}</span><small>Stok Tersedia</small></div>
-      <div class="glass stat" data-anim><span data-count="${adminProducts.length - ready}">${adminProducts.length - ready}</span><small>Stok Habis</small></div>
-      <div class="glass stat" data-anim><span data-count="${adminTrx.length}">${adminTrx.length}</span><small>Transaksi</small></div>
+      <div class="glass stat" data-anim style="--tone:#34d399"><div class="st-top"><small>Total Produk</small>${ic('package')}</div><span data-count="${adminProducts.length}">${adminProducts.length}</span></div>
+      <div class="glass stat" data-anim style="--tone:#38bdf8"><div class="st-top"><small>Stok Tersedia</small>${ic('check')}</div><span data-count="${ready}">${ready}</span></div>
+      <div class="glass stat" data-anim style="--tone:#f87171"><div class="st-top"><small>Stok Habis</small>${ic('x')}</div><span data-count="${adminProducts.length - ready}">${adminProducts.length - ready}</span></div>
+      <div class="glass stat" data-anim style="--tone:#fbbf24"><div class="st-top"><small>Transaksi</small>${ic('receipt')}</div><span data-count="${adminTrx.length}">${adminTrx.length}</span></div>
     </div>
-    <div class="glass revbox" data-anim><small class="muted">Total pendapatan</small><div class="neon big" data-count="${rev}" data-fmt="rp">${rp(rev)}</div></div>
+    <div class="glass revbox" data-anim><div class="st-top"><small class="muted">Total pendapatan</small>${ic('wallet')}</div><div class="neon big" data-count="${rev}" data-fmt="rp">${rp(rev)}</div></div>
 
     <h3 class="sub" data-anim>Topup Menunggu Verifikasi (${waitTop.length})</h3>
     ${waitTop.length ? waitTop.map(t => `
