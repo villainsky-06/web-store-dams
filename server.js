@@ -333,16 +333,31 @@ function canonicalCat(name) {
 }
 
 /* Link produk tidak pernah dikirim ke publik, hanya diberikan setelah transaksi */
+/* Gambar produk yang tersimpan sebagai data URL (base64) tidak lagi ikut di /api/state (sangat besar dan dikirim ulang tiap refresh).
+   Diganti link /api/product-img/:id yang bisa di-cache browser. Versi (v) berubah otomatis saat gambar diganti. */
+const imgVer = new Map(); /* id -> { src, v } */
+function productImgUrl(p) {
+  const src = p.img;
+  if (!src || !/^data:image\//i.test(src)) return src || null;
+  let e = imgVer.get(p.id);
+  if (!e || e.src !== src) {
+    e = { src, v: require('crypto').createHash('md5').update(src).digest('hex').slice(0, 10) };
+    imgVer.set(p.id, e);
+  }
+  return `/api/product-img/${encodeURIComponent(p.id)}?v=${e.v}`;
+}
 function publicProduct(p) {
   const { links, panel, rentInfo, files, ...rest } = p;
+  if (rest.img) rest.img = productImgUrl(p);
   return rest;
 }
 /* Pengaturan panel ditampilkan ke admin tanpa kunci API: hanya tanda sudah diisi atau belum */
 function adminProduct(p) {
   const fileList = (p.files || []).map(({ id, name, size }) => ({ id, name, size }));
-  if (!p.panel) return { ...p, files: fileList };
+  const img = p.img ? productImgUrl(p) : p.img;
+  if (!p.panel) return { ...p, img, files: fileList };
   const c = p.panel;
-  return { ...p, files: fileList, panel: {
+  return { ...p, img, files: fileList, panel: {
     domain: c.domain || '', nestId: c.nestId || '', eggId: c.eggId || '', locationId: c.locationId || '',
     nextId: c.nextId || 1, prefix: c.prefix || 'DAMS', memory: c.memory ?? 0, disk: c.disk ?? 0, cpu: c.cpu ?? 0,
     capikeySet: !!c.capikey, apikeySet: !!c.apikey
@@ -633,7 +648,50 @@ app.use(express.json({
   limit: '4mb',
   verify: (req, res, buf) => { req.rawBody = buf; }
 }));
-app.use(express.static(path.join(__dirname, 'public')));
+/* Kompresi gzip untuk JSON/teks/JS/CSS (tanpa dependensi tambahan) */
+const zlib = require('zlib');
+app.use((req, res, next) => {
+  if (req.method === 'HEAD' || !/\bgzip\b/.test(req.headers['accept-encoding'] || '')) return next();
+  const w = res.write.bind(res), e = res.end.bind(res);
+  let gz = null, decided = false;
+  const decide = () => {
+    decided = true;
+    const type = String(res.getHeader('Content-Type') || '');
+    if (res.getHeader('Content-Encoding') || res.statusCode === 204 || res.statusCode === 304) return;
+    if (!/json|text\/(html|css|plain)|javascript|xml|svg/i.test(type)) return;
+    gz = zlib.createGzip({ level: 5 });
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Vary', 'Accept-Encoding');
+    res.removeHeader('Content-Length');
+    gz.on('data', c => w(c));
+    gz.on('end', () => e());
+  };
+  res.write = (chunk, enc, cb) => { if (!decided) decide(); return gz ? gz.write(chunk, enc, cb) : w(chunk, enc, cb); };
+  res.end = (chunk, enc, cb) => {
+    if (!decided) decide();
+    if (!gz) return e(chunk, enc, cb);
+    if (typeof chunk === 'function') { chunk = null; }
+    if (chunk) gz.write(chunk, typeof enc === 'string' ? enc : undefined);
+    gz.end();
+    return res;
+  };
+  next();
+});
+/* Gambar produk (data URL di database) disajikan sebagai file biasa agar bisa di-cache browser */
+app.get('/api/product-img/:id', (req, res) => {
+  const p = db.products.find(x => x.id === req.params.id);
+  const m = p && String(p.img || '').match(/^data:(image\/(?:png|jpe?g|webp|gif));base64,(.+)$/is);
+  if (!m) return res.status(404).end();
+  res.set('Content-Type', m[1].toLowerCase());
+  res.set('Cache-Control', 'public, max-age=31536000, immutable');
+  res.end(Buffer.from(m[2], 'base64'));
+});
+app.use(express.static(path.join(__dirname, 'public'), {
+  setHeaders(res, file) {
+    if (/\.(html|js|css)$/i.test(file)) res.setHeader('Cache-Control', 'no-cache'); /* dicek ke server, 304 jika tidak berubah */
+    else res.setHeader('Cache-Control', 'public, max-age=604800'); /* gambar, video, font: 7 hari */
+  }
+}));
 app.use('/api', rateLimit({ windowMs: 60e3, max: 240, name: 'api' }));
 
 /* ---------- Konfigurasi & state publik ---------- */
