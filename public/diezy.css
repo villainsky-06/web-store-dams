@@ -433,3 +433,6 @@ html[data-theme=light] .coupon-pick .coupon-checks{background:#fff;box-shadow:no
 .card.out{filter:none;opacity:.6}
 .card.out .thumb img{filter:grayscale(.6)}
 
+
+/* Latar Halftone Nebula (WebGL): tanpa mask supaya kanvas yang bergerak terus tidak perlu dirender ulang lewat layer mask */
+#netbg{-webkit-mask-image:none;mask-image:none}
