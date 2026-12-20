@@ -600,13 +600,21 @@ function syncDock(){
   moveDock(dockEl(key));
 }
 /* ===== Kode diskon ===== */
+const couponValTxt = c => c.type === 'fixed' ? rp(c.value) : (c.value != null ? c.value : c.percent) + '%';
+const couponDisc = (c, base) => c.type === 'fixed' ? Math.min(Number(c.value || 0), base) : Math.floor(base * (c.value != null ? c.value : c.percent) / 100);
+const fmtDateId = d => new Date(d).toLocaleDateString('id-ID', {timeZone:'Asia/Jakarta', day:'2-digit', month:'2-digit', year:'numeric'});
 function couponBoxHTML(p, sel){
   const c = window.__coupon && window.__coupon.productId === p.id ? window.__coupon : null;
   const base = (sel ? sel.price : p.price) * (p.type === 'sewa' ? rentQtyVal : 1);
   let note = '';
   if(c){
-    const after = base - Math.floor(base * c.percent / 100);
-    note = `<p class="muted small coupon-note">Diskon ${c.percent}% (${esc(c.code)}): <s>${rp(base)}</s> <b>${rp(after)}</b> <button type="button" class="btn ghost small" data-act="coupon-clear">Hapus</button></p>`;
+    const clear = `<button type="button" class="btn ghost small" data-act="coupon-clear">Hapus</button>`;
+    if(c.minPurchase > 0 && base < c.minPurchase){
+      note = `<p class="muted small coupon-note">Kode ${esc(c.code)} butuh minimal belanja ${rp(c.minPurchase)}, belum berlaku untuk pilihan ini. ${clear}</p>`;
+    }else{
+      const after = base - couponDisc(c, base);
+      note = `<p class="muted small coupon-note">Diskon ${couponValTxt(c)} (${esc(c.code)}): <s>${rp(base)}</s> <b>${rp(after)}</b> ${clear}</p>`;
+    }
   }
   return `<div class="coupon-box"><div class="coupon-in"><input id="couponInput" placeholder="Punya kode diskon?" value="${esc(c ? c.code : '')}" autocomplete="off"><button type="button" class="btn ghost small" data-act="coupon-apply" data-p="${esc(p.id)}">Pakai</button></div>${note}</div>`;
 }
@@ -627,15 +635,26 @@ function couponScopeLabel(c){
 function couponAdminHTML(){
   const list = adminCoupons || [];
   const cats = categories().filter(c => c !== 'Semua');
+  const info = c => [
+    couponValTxt(c),
+    `${c.used || 0}${c.maxUses ? '/' + c.maxUses : ''} klaim`,
+    c.minPurchase > 0 ? 'min ' + rp(c.minPurchase) : 'tanpa minimum',
+    c.expiresAt ? (Date.now() > new Date(c.expiresAt).getTime() ? 'kedaluwarsa ' : 's/d ') + fmtDateId(c.expiresAt) : 'tanpa batas waktu'
+  ].join(' · ');
   return `
     <section class="glass" data-anim style="padding:14px;margin-top:8px">
-      <b>Kode promo</b>
-      <div class="muted small">Pembeli memasukkan kode di halaman produk untuk mendapat potongan. Diskon bisa untuk semua produk, produk tertentu, atau kategori tertentu. Setiap kode yang disimpan dikirim ke channel Telegram dan WhatsApp. Bisa juga lewat Telegram: /code KODE DISKON% [batas]</div>
+      <b>Kode promo (voucher)</b>
+      <div class="muted small">Setiap kode yang disimpan dikirim sebagai voucher ke channel Telegram dan WhatsApp. Satu akun hanya bisa memakai satu kode sekali. Lewat Telegram: /code KODE NILAI [klaim] [minbelanja] [hari], contoh /code HEMAT 15% 3 10000 5 atau /code HEMAT rp5000 3 10000 5</div>
       <form id="couponForm" class="row-in" style="margin-top:10px">
         <label class="field" style="flex:1">Kode<input name="code" required maxlength="20" placeholder="HEMAT10" style="text-transform:uppercase"></label>
-        <label class="field" style="flex:1">Diskon (%)<input name="percent" type="number" min="1" max="100" required></label>
-        <label class="field" style="flex:1">Batas pakai (0 = tanpa batas)<input name="maxUses" type="number" min="0" value="0"></label>
-        <label class="field" style="flex:1 1 100%">Berlaku untuk
+        <label class="field" style="flex:1">Tipe
+          <select name="type"><option value="percent">percent (%)</option><option value="fixed">fixed (nominal Rp)</option></select>
+        </label>
+        <label class="field" style="flex:1">Nilai (angka)<input name="value" type="number" min="1" required placeholder="15 atau 5000"></label>
+        <label class="field" style="flex:1">Max user claim (0 = tanpa batas)<input name="maxUses" type="number" min="0" value="0"></label>
+        <label class="field" style="flex:1">Min belanja (Rp, 0 = tanpa minimum)<input name="minPurchase" type="number" min="0" value="0"></label>
+        <label class="field" style="flex:1">Masa aktif (hari, 0 = tanpa batas)<input name="days" type="number" min="0" value="0"></label>
+        <label class="field" style="flex:1 1 100%">Target (berlaku untuk)
           <select name="scope" id="couponScope">
             <option value="all">Semua produk</option>
             <option value="product">Per produk</option>
@@ -652,7 +671,7 @@ function couponAdminHTML(){
         </div>
         <button class="btn small" type="submit">Simpan kode</button>
       </form>
-      ${list.map(c => `<div class="coupon-item"><div><b>${esc(c.code)}</b> · ${c.percent}% · ${c.used || 0}${c.maxUses ? '/' + c.maxUses : ''} dipakai · <span class="${c.active ? 'ok-t' : 'muted'}">${c.active ? 'Aktif' : 'Nonaktif'}</span><div class="muted small">${esc(couponScopeLabel(c))}</div></div><div class="coupon-acts"><button class="btn ghost small" data-act="coupon-toggle" data-c="${esc(c.code)}" data-on="${c.active ? '0' : '1'}">${c.active ? 'Nonaktifkan' : 'Aktifkan'}</button><button class="icon-btn danger" data-act="coupon-del" data-c="${esc(c.code)}" title="Hapus kode">${ic('trash')}</button></div></div>`).join('') || '<div class="muted small" style="margin-top:8px">Belum ada kode promo.</div>'}
+      ${list.map(c => `<div class="coupon-item"><div><b>${esc(c.code)}</b> · <span class="${c.active ? 'ok-t' : 'muted'}">${c.active ? 'Aktif' : 'Nonaktif'}</span><div class="muted small">${esc(info(c))}</div><div class="muted small">${esc(couponScopeLabel(c))}</div></div><div class="coupon-acts"><button class="btn ghost small" data-act="coupon-toggle" data-c="${esc(c.code)}" data-on="${c.active ? '0' : '1'}">${c.active ? 'Nonaktifkan' : 'Aktifkan'}</button><button class="icon-btn danger" data-act="coupon-del" data-c="${esc(c.code)}" title="Hapus kode">${ic('trash')}</button></div></div>`).join('') || '<div class="muted small" style="margin-top:8px">Belum ada kode promo.</div>'}
     </section>`;
 }
 /* Status buka/tutup kartu produk di Kelola (tetap saat daftar di-render ulang) */
@@ -1793,8 +1812,8 @@ document.addEventListener('click', async e => {
         if(!code) return toast('Isi kode diskon dulu');
         try{
           const r = await api('/api/coupon/check?code=' + encodeURIComponent(code) + '&productId=' + encodeURIComponent(actEl.dataset.p || ''));
-          window.__coupon = {code: r.code, percent: r.percent, productId: actEl.dataset.p || ''};
-          toast(`Diskon ${r.percent}% diterapkan`);
+          window.__coupon = {code: r.code, type: r.type, value: r.value, percent: r.percent, minPurchase: r.minPurchase || 0, productId: actEl.dataset.p || ''};
+          toast(`Diskon ${couponValTxt(r)} diterapkan`);
           refreshCouponUI();
         }catch(e){ window.__coupon = null; toast(e.message); refreshCouponUI(); }
         return;
@@ -2103,7 +2122,7 @@ document.addEventListener('submit', async e => {
     }
     if(f.id === 'couponForm'){
       const pick = n => [...f.querySelectorAll('input[name="' + n + '"]:checked')].map(x => x.value);
-      await api('/api/admin/coupons', {method:'POST', body:{code: fd.code, percent: fd.percent, maxUses: fd.maxUses, scope: fd.scope, productIds: pick('pid'), cats: pick('pcat')}});
+      await api('/api/admin/coupons', {method:'POST', body:{code: fd.code, type: fd.type, value: fd.value, maxUses: fd.maxUses, minPurchase: fd.minPurchase, days: fd.days, scope: fd.scope, productIds: pick('pid'), cats: pick('pcat')}});
       toast('Kode promo disimpan dan dikirim ke channel');
       return reload();
     }
