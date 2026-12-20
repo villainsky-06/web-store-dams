@@ -423,3 +423,12 @@ html[data-theme=light] .coupon-pick .coupon-checks{background:#fff;box-shadow:no
 .modal .coupon-box,.modal .methods{max-width:100%}
 .methods{grid-template-columns:repeat(2,minmax(0,1fr))}
 
+
+/* Perbaikan glitch kartu hilang/terpotong di Chrome Android:
+   blur di dalam blur (badge di dalam kartu kaca) + mask pada teks yang berjalan adalah pemicu bug render Chrome.
+   Blur kartu tetap ada; hanya blur bersarang di badge, mask marquee, dan will-change permanen yang dilepas. */
+.card .badge,.badge.corner{-webkit-backdrop-filter:none;backdrop-filter:none}
+.pname.scroll{-webkit-mask-image:none;mask-image:none}
+.ptrack{will-change:auto}
+.card.out{filter:none;opacity:.6}
+.card.out .thumb img{filter:grayscale(.6)}
