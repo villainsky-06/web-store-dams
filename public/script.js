@@ -559,7 +559,7 @@ function typeInto(el, text, speed){
     }
   }, speed);
 }
-function stopHeroFx(){ heroFxTok++; clearTimeout(heroFxTimer); }
+function stopHeroFx(){ heroFxTok++; clearTimeout(heroFxTimer); tfStop(); }
 function scheduleHeroFx(){
   stopHeroFx();
   if(route !== 'home') return;
@@ -572,21 +572,88 @@ function startHeroFx(tok){
   /* Mulai setelah loading/splash selesai */
   const sp = $('#splash');
   if(sp && !sp.classList.contains('gone')){ heroFxTimer = setTimeout(() => startHeroFx(tok), 300); return; }
+  tfStart();                                               /* TrueFocus: fokus berpindah antar kata */
   heroFxCycle(tok);
 }
 function heroFxCycle(tok){
   if(tok !== heroFxTok || route !== 'home') return;
-  const scr = $('#fxScr'), p = $('#fxType');
-  if(!scr || !p){ heroFxTimer = setTimeout(() => heroFxCycle(tok), 300); return; }
+  const tf = $('#tfHead'), p = $('#fxType');
+  if(!tf || !p){ heroFxTimer = setTimeout(() => heroFxCycle(tok), 300); return; }
   const full = p.dataset.text || p.textContent;
-  scrambleTo(scr, 'DAMSSTORE', 1500);                                 /* DAMSSTORE: acak lalu terbentuk */
   setTimeout(() => {
     if(tok !== heroFxTok) return;
     const el = $('#fxType');
     if(el) typeInto(el, full, 28);                                    /* paragraf: diketik */
-  }, 1600);
+  }, 700);
   /* Ulangi setelah diketik + jeda 3 detik */
-  heroFxTimer = setTimeout(() => heroFxCycle(tok), 1600 + full.length * 28 + 3000);
+  heroFxTimer = setTimeout(() => heroFxCycle(tok), 700 + full.length * 28 + 3000);
+}
+
+/* ===== TrueFocus (port dari React Bits, varian JS-CSS, ke JavaScript biasa + GSAP) =====
+   Fokus berpindah berurutan antar kata: Selamat, datang, DAMSSTORE ("di" tetap diam dan tajam). Kata yang sedang fokus tajam dan
+   dikelilingi empat kurung sudut (focusStyle "brackets"); kata lain di-blur. Pengaturan: blurAmount 5, unfocusedOpacity 1, cornerSize 16,
+   borderWidth 3, animationDuration .5, pauseBetweenAnimations 1, focusScale 1, order sequential. */
+const TF = {gap:10, size:16, dur:.5, pause:1};
+let tfIdx = 0, tfLive = false, tfTimer = null, tfRO = null, tfPlaced = false;
+const TF_DIR = {tl:[-1,-1], tr:[1,-1], bl:[-1,1], br:[1,1]};
+function tfTarget(i){
+  const w = document.querySelector('#tfHead .tf-w[data-i="' + i + '"]');
+  if(!w) return null;
+  const x = w.offsetLeft, y = w.offsetTop, W = w.offsetWidth, H = w.offsetHeight;
+  return {
+    tl: {x: x - TF.gap,                         y: y - TF.gap},
+    tr: {x: x + W + TF.gap - TF.size,           y: y - TF.gap},
+    bl: {x: x - TF.gap,                         y: y + H + TF.gap - TF.size},
+    br: {x: x + W + TF.gap - TF.size,           y: y + H + TF.gap - TF.size}
+  };
+}
+function tfSet(i, animate){
+  const head = $('#tfHead');
+  if(!head) return;
+  head.querySelectorAll('.tf-w').forEach(w => w.classList.toggle('tf-on', +w.dataset.i === i));
+  const T = tfTarget(i);
+  if(!T) return;
+  head.querySelectorAll('.tf-c').forEach(c => {
+    const k = c.dataset.k, p = T[k], d = TF_DIR[k];
+    if(!window.gsap){ c.style.transform = `translate(${p.x}px,${p.y}px)`; c.style.opacity = 1; return; }
+    if(!animate) return void gsap.set(c, {x:p.x, y:p.y, opacity:1});
+    if(!tfPlaced) gsap.set(c, {x:p.x + d[0] * 16, y:p.y + d[1] * 16, opacity:0});     /* kemunculan pertama: kurung menyempit ke kata */
+    gsap.to(c, {x:p.x, y:p.y, opacity:1, duration:TF.dur, ease:'power3.inOut', force3D:true, overwrite:true});
+  });
+  tfPlaced = true;
+}
+function tfStop(){ clearInterval(tfTimer); tfTimer = null; }
+function tfStart(){
+  const head = $('#tfHead');
+  if(!head) return;
+  const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if(reduce){                                            /* tanpa animasi: kurung diam di DAMSSTORE, tidak ada blur */
+    tfIdx = 2; tfPlaced = true;
+    head.querySelectorAll('.tf-w').forEach(w => w.classList.toggle('tf-on', +w.dataset.i === 2));
+    const T = tfTarget(2);
+    if(T) head.querySelectorAll('.tf-c').forEach(c => { const p = T[c.dataset.k]; c.style.transform = `translate(${p.x}px,${p.y}px)`; c.style.opacity = 1; });
+    return;
+  }
+  head.classList.add('tf-live');
+  tfSet(tfIdx, !tfLive);
+  tfLive = true;
+  tfStop();
+  tfTimer = setInterval(() => {
+    if(document.hidden || !$('#tfHead')) return;
+    tfIdx = (tfIdx + 1) % 3;
+    tfSet(tfIdx, true);
+  }, (TF.dur + TF.pause) * 1000);
+}
+function initTrueFocus(){                                /* dipanggil tiap Home di-render: pulihkan keadaan tanpa mengulang dari awal */
+  if(tfRO){ tfRO.disconnect(); tfRO = null; }
+  const head = $('#tfHead');
+  if(!head) return;
+  tfPlaced = false;
+  if(tfLive){ head.classList.add('tf-live'); tfSet(tfIdx, false); tfPlaced = true; }
+  if(window.ResizeObserver){
+    tfRO = new ResizeObserver(() => { if(tfLive || tfPlaced) tfSet(tfIdx, false); });   /* font selesai dimuat / layar diputar: posisi kurung disesuaikan */
+    tfRO.observe(head);
+  }
 }
 
 function render(opts = {}){
@@ -605,7 +672,7 @@ function render(opts = {}){
   const adminWait = (route === 'kelola' || route === 'dashboard') && isAdmin() && !adminLoaded;
   app.innerHTML = (adminWait ? '<div class="empty glass" data-anim>Memuat data…</div>' : (views[route] || viewHome)()) + (['home','produk','riwayat','topup','pay','profile','edit','detail'].includes(route) ? footerHTML() : '');
   app.style.opacity = ''; app.style.transform = '';
-  if(route === 'home') scheduleHeroFx();
+  if(route === 'home'){ scheduleHeroFx(); initTrueFocus(); }
   mountBannerVideo();
   initMarquee();
   if(route === 'kelola' && !adminWait) waMount(); else { clearTimeout(waPoll); waPoll = null; }
@@ -848,7 +915,7 @@ function viewHome(){
     ${banner()}
     <section class="hero glass" data-anim>
       <span class="status-pill"><i></i>Toko Digital Terpercaya</span>
-      <h1>Selamat datang di <span class="hl" id="fxScr">DAMSSTORE</span></h1>
+      <h1 class="tfh" id="tfHead"><span class="tf-w" data-i="0">Selamat</span> <span class="tf-w" data-i="1">datang</span> <span class="tf-static">di</span> <span class="tf-w tf-dams" data-i="2">DAMSSTORE</span><span class="tf-frame" aria-hidden="true"><i class="tf-c tl" data-k="tl"></i><i class="tf-c tr" data-k="tr"></i><i class="tf-c bl" data-k="bl"></i><i class="tf-c br" data-k="br"></i></span></h1>
       <p class="fx-type" id="fxType" data-text="Temukan produk digital pilihanmu: bot, script, top up, akun premium, dan lainnya.">Temukan produk digital pilihanmu: bot, script, top up, akun premium, dan lainnya.</p>
       <div class="hero-cta">
         <button class="btn" data-go="produk">${ic('cart')} Belanja Sekarang ${ic('arrow')}</button>

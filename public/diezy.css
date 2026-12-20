@@ -458,3 +458,27 @@ html[data-theme=light] #netbg{--ng-line:#bcd3ec;--ng-accent:#0ea5e9}
    dijeda dan layer GPU besar dilepas, supaya snapshot tema lama/baru tidak berebut dengan animasi yang masih bergerak. */
 html.theme-switching *,html.theme-switching *::before,html.theme-switching *::after{animation-play-state:paused!important}
 html.theme-switching #netbg::before,html.theme-switching #netbg::after,html.theme-switching #netbg .ng-glow,html.theme-switching .ptrack{will-change:auto!important}
+
+
+/* ---------- Teks hero "Selamat datang di DAMSSTORE": efek TrueFocus (fokus berpindah antar kata), tanpa latar ---------- */
+.tfh{position:relative;--border-color:var(--neon);--border-width:3px;--corner-size:16px;--glow-color:transparent}
+.tf-w,.tf-static{display:inline-block;white-space:nowrap}
+.tf-w{position:relative}
+/* DAMSSTORE: warna mengikuti tema (biru neon tema) */
+.tf-dams{color:var(--neon)}
+/* Tema gelap: DAMSSTORE dan kurung bercahaya tipis. Tema terang: tanpa cahaya. */
+html:not([data-theme=light]) .tfh{--glow-color:rgba(56,189,248,.5)}
+html:not([data-theme=light]) .tf-dams{text-shadow:0 0 10px rgba(56,189,248,.4),0 0 2px rgba(125,211,252,.35)}
+html[data-theme=light] .tfh{--glow-color:transparent}
+html[data-theme=light] .tf-dams{text-shadow:none}
+/* Kata yang tidak sedang fokus di-blur (blurAmount 5, unfocusedOpacity 1) */
+.tf-live .tf-w{filter:blur(5px);transition:filter .5s ease}
+.tf-live .tf-w.tf-on{filter:blur(0)}
+.tf-frame{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none}
+.tf-c{position:absolute;left:0;top:0;display:block;box-sizing:border-box;width:var(--corner-size);height:var(--corner-size);
+  border:var(--border-width) solid var(--border-color);border-radius:3px;opacity:0;will-change:transform,opacity;
+  filter:drop-shadow(0 0 4px var(--glow-color))}
+.tf-c.tl{border-right:none;border-bottom:none}
+.tf-c.tr{border-left:none;border-bottom:none}
+.tf-c.bl{border-right:none;border-top:none}
+.tf-c.br{border-left:none;border-top:none}
