@@ -1,98 +1,151 @@
-/* Latar jaringan segitiga (gaya Diezy Jadibot): simpul bercahaya + garis cyan panjang.
-   Hanya tampilan. Penuh di Home, lebih redup di halaman lain. Berhenti saat tab disembunyikan. */
+/* Latar "Sonar Grid": titik-titik rapi yang membalas sentuhan dengan gelombang cincin yang menyebar.
+   Port ke JavaScript biasa dari komponen React SonarGrid (21st.dev). Hanya tampilan.
+   - Cincin muncul sendiri tiap beberapa detik dan saat layar disentuh / diklik.
+   - Tidak ada animasi terus-menerus: saat tidak ada cincin, kanvas diam dan tidak menggambar ulang (hemat baterai).
+   - Penuh di Home, lebih redup di halaman lain (diatur CSS #netbg). Berhenti saat tab disembunyikan.
+   - Warna diambil dari variabel CSS --net (R,G,B), jadi mengikuti tema gelap/terang. */
 (function(){
   var cv = document.getElementById('netbg');
   if(!cv || !cv.getContext) return;
-  var ctx = cv.getContext('2d'), W = 0, H = 0, pts = [], raf = 0, rgb = '56,189,248';
-  var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-  var K = 4; /* tiap simpul tersambung ke 3 tetangga terdekat */
+  var ctx = cv.getContext('2d'), root = document.documentElement;
+  var reduceMQ = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : {matches: false};
+  var MAX_DPR = 2, TAU = Math.PI * 2;
+
+  /* Pengaturan (sama dengan props SonarGrid) */
+  var O = {
+    spacing: 26,        /* jarak antar titik (px) */
+    dotRadius: 1.4,     /* radius titik saat diam */
+    baseOpacity: .3,    /* opasitas titik saat diam; titik di gelombang naik ke 1 */
+    pingEvery: 2.4,     /* detik antar gelombang otomatis, 0 = mati */
+    speed: 260,         /* kecepatan gelombang (px/detik) */
+    ringWidth: 90,      /* tebal gelombang (px) */
+    amplitude: 2.2,     /* seberapa besar titik membesar di puncak gelombang */
+    maxRings: 6,        /* maksimal cincin bersamaan */
+    interactive: true,  /* sentuh / klik memancarkan gelombang */
+    pingArea: [.08, .1, .92, .9]
+  };
+
+  var W = 0, H = 0, rgb = '56,189,248', rings = [], raf = 0, timer = 0, seeded = false, scrolling = false, stT = 0;
+  var nextPing = performance.now() + O.pingEvery * 1000;
+
   function color(){
-    var v = getComputedStyle(document.documentElement).getPropertyValue('--net').trim();
+    var v = getComputedStyle(root).getPropertyValue('--net').trim();
     if(v) rgb = v;
   }
-  function mk(i){
-    var teal = Math.random() < .35;
-    return {x: Math.random() * W, y: Math.random() * H,
-      vx: (Math.random() - .5) * .22, vy: (Math.random() - .5) * .22,
-      r: 2.4 + Math.random() * 2.4, teal: teal};
+  function isLight(){ return root.dataset.theme === 'light'; }
+
+  function addRing(x, y, born){
+    rings.push({x: x, y: y, born: born});
+    while(rings.length > O.maxRings) rings.shift();
   }
+
+  function draw(now){
+    var lifetime = (Math.hypot(W, H) + O.ringWidth) / O.speed; /* detik sampai cincin keluar layar */
+    rings = rings.filter(function(r){ return (now - r.born) / 1000 < lifetime; });
+    var live = rings.map(function(r){
+      var age = (now - r.born) / 1000, radius = age * O.speed;
+      return {x: r.x, y: r.y, radius: radius, reach: radius + O.ringWidth, fade: 1 - age / lifetime};
+    });
+    var base = isLight() ? Math.min(1, O.baseOpacity + .14) : O.baseOpacity;
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = 'rgb(' + rgb + ')';
+    var cols = Math.ceil(W / O.spacing) + 1, rows = Math.ceil(H / O.spacing) + 1;
+    var ox = (W - (cols - 1) * O.spacing) / 2, oy = (H - (rows - 1) * O.spacing) / 2;
+    var hot = [], i, j, k, cx, cy, energy, r, dist, t, e;
+
+    /* Tahap 1: semua titik diam digambar sekaligus dalam satu path */
+    ctx.globalAlpha = base;
+    ctx.beginPath();
+    for(i = 0; i < cols; i++){
+      cx = ox + i * O.spacing;
+      for(j = 0; j < rows; j++){
+        cy = oy + j * O.spacing; energy = 0;
+        for(k = 0; k < live.length; k++){
+          r = live[k];
+          if(Math.abs(cx - r.x) > r.reach || Math.abs(cy - r.y) > r.reach) continue;
+          dist = Math.abs(Math.hypot(cx - r.x, cy - r.y) - r.radius);
+          if(dist >= O.ringWidth) continue;
+          t = 1 - dist / O.ringWidth;
+          e = t * t * (3 - 2 * t) * r.fade; /* smoothstep, memudar seiring umur */
+          if(e > energy) energy = e;
+        }
+        if(energy < .01){ ctx.moveTo(cx + O.dotRadius, cy); ctx.arc(cx, cy, O.dotRadius, 0, TAU); }
+        else hot.push(cx, cy, energy);
+      }
+    }
+    ctx.fill();
+
+    /* Tahap 2: hanya titik di gelombang yang punya alpha dan radius sendiri */
+    for(k = 0; k < hot.length; k += 3){
+      ctx.globalAlpha = base + (1 - base) * hot[k + 2];
+      ctx.beginPath();
+      ctx.arc(hot[k], hot[k + 1], O.dotRadius * (1 + O.amplitude * hot[k + 2]), 0, TAU);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
   function size(){
-    W = window.innerWidth; H = window.innerHeight;
+    W = Math.max(1, window.innerWidth); H = Math.max(1, window.innerHeight);
+    var dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    var n = Math.round(Math.min(64, Math.max(34, W * H / 11000)));
-    while(pts.length < n) pts.push(mk(pts.length));
-    pts.length = n;
+    if(!seeded){
+      /* Satu gelombang sudah setengah jalan, supaya tampilan pertama langsung terlihat hidup */
+      seeded = true;
+      var a = O.pingArea;
+      if(!reduceMQ.matches) addRing(W * (a[0] + (a[2] - a[0]) * .68), H * (a[1] + (a[3] - a[1]) * .34), performance.now() - 500);
+    }
+    draw(performance.now());
   }
-  function draw(move, f){
-    f = f || 1;
-    ctx.clearRect(0, 0, W, H);
-    var i, j, p, q, dx, dy, a, k, d, order, seen = {}, key, maxD = Math.max(W, H) * .62;
-    for(i = 0; i < pts.length; i++){
-      p = pts[i];
-      if(move){
-        p.x += p.vx * f; p.y += p.vy * f;
-        if(p.x < -30) p.x = W + 30; else if(p.x > W + 30) p.x = -30;
-        if(p.y < -30) p.y = H + 30; else if(p.y > H + 30) p.y = -30;
-      }
+
+  function tick(now){
+    raf = 0;
+    if(document.hidden) return;
+    if(reduceMQ.matches){ rings = []; draw(now); return; }
+    if(scrolling){ raf = requestAnimationFrame(tick); return; } /* saat scroll tidak menggambar ulang (ringan) */
+    if(root.classList.contains('theme-switching')){ raf = requestAnimationFrame(tick); return; }
+    if(O.pingEvery > 0 && now >= nextPing){
+      var a = O.pingArea;
+      addRing(W * (a[0] + Math.random() * (a[2] - a[0])), H * (a[1] + Math.random() * (a[3] - a[1])), now);
+      nextPing = now + O.pingEvery * 1000;
     }
-    for(i = 0; i < pts.length; i++){
-      p = pts[i]; order = [];
-      for(j = 0; j < pts.length; j++){
-        if(j === i) continue;
-        q = pts[j]; dx = p.x - q.x; dy = p.y - q.y;
-        order.push([dx * dx + dy * dy, j]);
-      }
-      order.sort(function(A, B){ return A[0] - B[0]; });
-      for(k = 0; k < K && k < order.length; k++){
-        j = order[k][1]; key = i < j ? i + '_' + j : j + '_' + i;
-        if(seen[key]) continue; seen[key] = 1;
-        q = pts[j]; d = Math.sqrt(order[k][0]);
-        if(d > maxD) continue;
-        a = (.62 - (d / maxD) * .38) * (document.documentElement.dataset.theme === 'light' ? .75 : 1);
-        ctx.strokeStyle = 'rgba(' + rgb + ',' + a.toFixed(3) + ')';
-        ctx.lineWidth = k === 0 ? 1.7 : 1.1;
-        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
-      }
-    }
-    var light = document.documentElement.dataset.theme === 'light';
-    for(i = 0; i < pts.length; i++){
-      p = pts[i];
-      var c = p.teal ? '45,212,191' : rgb;
-      if(!light){ /* mode gelap: simpul bercahaya */
-        var g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r * 3.4);
-        g.addColorStop(0, 'rgba(' + c + ',.5)'); g.addColorStop(1, 'rgba(' + c + ',0)');
-        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 3.4, 0, 6.2832); ctx.fill();
-      }
-      ctx.fillStyle = light ? 'rgba(' + c + ',.8)' : 'rgba(' + c + ',.95)';
-      ctx.beginPath(); ctx.arc(p.x, p.y, light ? p.r * .8 : p.r, 0, 6.2832); ctx.fill();
-    }
+    draw(now);
+    if(rings.length) raf = requestAnimationFrame(tick);
+    else if(O.pingEvery > 0){ clearTimeout(timer); timer = setTimeout(function(){ tick(performance.now()); }, Math.max(16, nextPing - now)); }
   }
-  var last = 0;
-  /* Saat halaman sedang di-scroll: konstelasi berhenti digambar ulang dan blur kartu dimatikan sementara (lihat diezy.css .scrolling).
-     Setelah berhenti scroll ~0,16 detik semuanya hidup lagi. Ini yang paling meringankan scroll di HP. */
-  var scrolling = false, stT = 0, root = document.documentElement;
+  function wake(){
+    if(!raf){ clearTimeout(timer); raf = requestAnimationFrame(tick); }
+  }
+
+  /* Sentuh / klik di mana saja memancarkan gelombang dari titik itu */
+  document.addEventListener('pointerdown', function(e){
+    if(!O.interactive || reduceMQ.matches || document.hidden) return;
+    addRing(e.clientX, e.clientY, performance.now());
+    wake();
+  }, {passive: true});
+
+  /* Saat halaman di-scroll: kanvas berhenti digambar ulang dan blur kartu dimatikan sementara (lihat diezy.css .scrolling).
+     Sekitar 0,16 detik setelah scroll berhenti semuanya hidup lagi. */
   window.addEventListener('scroll', function(){
     if(!scrolling){ scrolling = true; root.classList.add('scrolling'); }
     clearTimeout(stT);
-    stT = setTimeout(function(){ scrolling = false; root.classList.remove('scrolling'); }, 160);
+    stT = setTimeout(function(){ scrolling = false; root.classList.remove('scrolling'); wake(); }, 160);
   }, {passive: true});
-  /* 60 fps penuh: gerak dihitung dari selisih waktu antar frame, jadi kecepatan tetap sama di layar 60/90/120 Hz dan tetap halus saat frame sempat turun */
-  function loop(t){
-    raf = requestAnimationFrame(loop);
-    var f = last ? Math.min(3, (t - last) / 16.667) : 1; last = t;
-    if(!scrolling && !root.classList.contains('theme-switching')) draw(true, f);
-  }
-  function start(){ if(!raf && !reduce){ last = 0; raf = requestAnimationFrame(loop); } }
-  function stop(){ if(raf){ cancelAnimationFrame(raf); raf = 0; } }
-  color(); size(); draw(false); start();
-  window.addEventListener('resize', function(){ size(); draw(false); });
-  document.addEventListener('visibilitychange', function(){ document.hidden ? stop() : start(); });
-  new MutationObserver(function(){ color(); if(reduce) draw(false); }).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
 
-  /* Home = mesh penuh; halaman lain = redup (hanya mengubah class, tidak menyentuh logika) */
+  window.addEventListener('resize', function(){ size(); wake(); });
+  document.addEventListener('visibilitychange', function(){
+    if(document.hidden){ if(raf){ cancelAnimationFrame(raf); raf = 0; } clearTimeout(timer); }
+    else wake();
+  });
+  if(reduceMQ.addEventListener) reduceMQ.addEventListener('change', wake);
+  new MutationObserver(function(){ color(); draw(performance.now()); wake(); }).observe(root, {attributes: true, attributeFilter: ['data-theme']});
+
+  color(); size(); wake();
+
+  /* Home = penuh; halaman lain = redup (hanya mengubah class, tidak menyentuh logika) */
   var app = document.getElementById('app');
-  function mark(){ document.documentElement.classList.toggle('on-home', !!(app && app.querySelector('.hero'))); }
+  function mark(){ root.classList.toggle('on-home', !!(app && app.querySelector('.hero'))); }
   if(app){ mark(); new MutationObserver(mark).observe(app, {childList: true}); }
 })();
