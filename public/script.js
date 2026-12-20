@@ -288,7 +288,8 @@ function buildStars(el, n){
 }
 function runSplash(){
   const sp = $('#splash');
-  const done = () => { sp.classList.add('gone'); if(splashWait){ const f = splashWait; splashWait = null; f(); } };   /* efek hero yang menunggu splash langsung jalan di sini, tanpa jeda */
+  const fire = () => { if(splashWait){ const f = splashWait; splashWait = null; f(); } };   /* efek hero yang menunggu splash */
+  const done = () => { sp.classList.add('gone'); fire(); };
   buildStars($('#splash .splash-stars'), 46);
   $('#splashLogo').innerHTML = 'DAMSSTORE'.split('').map((ch, i) => `<span class="sl ${i >= 4 ? 'w' : ''}" style="--i:${i}">${ch}</span>`).join('');
   if(!window.gsap){ setTimeout(done, 1400); return; }
@@ -297,7 +298,8 @@ function runSplash(){
     .from('#splash .loader', {scale:.3, opacity:0, duration:.6, ease:'back.out(1.7)'}, '-=.3')
     .from('#splash .splash-tag', {opacity:0, y:8, duration:.5}, '<')
     .to('#splash .bar span', {width:'100%', duration:1.1, ease:'power2.inOut'}, '<.15')
-    .to('#splash', {opacity:0, duration:.6, ease:'power2.in'}, '+=.25');
+    .add(fire)                                                       /* loading penuh -> efek TrueFocus mulai seketika di bawah splash */
+    .to('#splash', {opacity:0, duration:.5, ease:'power2.in'}, '+=.05');
 }
 /* Ganti tema: "tinta" tema baru menyebar dari tombol tema ke seluruh layar (tepi organik), halaman diganti di bawah tutupan,
    lalu tinta menyusut membuka halaman tema baru sambil kontennya muncul. Digambar di satu kanvas biasa, tanpa View Transition
@@ -567,14 +569,11 @@ function scheduleHeroFx(){
   const sp = $('#splash');
   /* Pertama kali buka: tunggu splash selesai lalu mulai seketika (tanpa jeda). Pindah halaman biasa: jeda singkat seperti semula. */
   if(sp && !sp.classList.contains('gone')){ splashWait = () => startHeroFx(tok); return; }
-  heroFxTimer = setTimeout(() => startHeroFx(tok), 700);
+  heroFxTimer = setTimeout(() => startHeroFx(tok), 120);
 }
 function startHeroFx(tok){
   if(tok !== heroFxTok || route !== 'home') return;
   if(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  /* Mulai setelah loading/splash selesai */
-  const sp = $('#splash');
-  if(sp && !sp.classList.contains('gone')){ splashWait = () => startHeroFx(tok); return; }
   tfStart();                                               /* TrueFocus: fokus berpindah antar kata */
   heroFxCycle(tok);
 }
@@ -593,7 +592,7 @@ function heroFxCycle(tok){
 }
 
 /* ===== TrueFocus (port dari React Bits, varian JS-CSS, ke JavaScript biasa + GSAP) =====
-   Fokus berpindah berurutan antar kata: Selamat, datang, DAMSSTORE ("di" tetap diam dan tajam). Kata yang sedang fokus tajam dan
+   Fokus berpindah berurutan antar kata: Selamat, datang, di, DAMSSTORE. Kata yang sedang fokus tajam dan
    dikelilingi empat kurung sudut (focusStyle "brackets"); kata lain di-blur. Pengaturan: blurAmount 5, unfocusedOpacity 1, cornerSize 16,
    borderWidth 3, animationDuration .5, pauseBetweenAnimations 1, focusScale 1, order sequential. */
 const TF = {gap:10, size:16, dur:.5, pause:1};
@@ -631,9 +630,9 @@ function tfStart(){
   if(!head) return;
   const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   if(reduce){                                            /* tanpa animasi: kurung diam di DAMSSTORE, tidak ada blur */
-    tfIdx = 2; tfPlaced = true;
-    head.querySelectorAll('.tf-w').forEach(w => w.classList.toggle('tf-on', +w.dataset.i === 2));
-    const T = tfTarget(2);
+    tfIdx = 3; tfPlaced = true;
+    head.querySelectorAll('.tf-w').forEach(w => w.classList.toggle('tf-on', +w.dataset.i === 3));
+    const T = tfTarget(3);
     if(T) head.querySelectorAll('.tf-c').forEach(c => { const p = T[c.dataset.k]; c.style.transform = `translate(${p.x}px,${p.y}px)`; c.style.opacity = 1; });
     return;
   }
@@ -643,7 +642,7 @@ function tfStart(){
   tfStop();
   tfTimer = setInterval(() => {
     if(document.hidden || !$('#tfHead')) return;
-    tfIdx = (tfIdx + 1) % 3;
+    tfIdx = (tfIdx + 1) % 4;
     tfSet(tfIdx, true);
   }, (TF.dur + TF.pause) * 1000);
 }
@@ -918,7 +917,7 @@ function viewHome(){
     ${banner()}
     <section class="hero glass" data-anim>
       <span class="status-pill"><i></i>Toko Digital Terpercaya</span>
-      <h1 class="tfh" id="tfHead"><span class="tf-w" data-i="0">Selamat</span> <span class="tf-w" data-i="1">datang</span> <span class="tf-static">di</span> <span class="tf-w tf-dams" data-i="2">DAMSSTORE</span><span class="tf-frame" aria-hidden="true"><i class="tf-c tl" data-k="tl"></i><i class="tf-c tr" data-k="tr"></i><i class="tf-c bl" data-k="bl"></i><i class="tf-c br" data-k="br"></i></span></h1>
+      <h1 class="tfh" id="tfHead"><span class="tf-w" data-i="0">Selamat</span> <span class="tf-w" data-i="1">datang</span> <span class="tf-w" data-i="2">di</span> <span class="tf-w tf-dams" data-i="3">DAMSSTORE</span><span class="tf-frame" aria-hidden="true"><i class="tf-c tl" data-k="tl"></i><i class="tf-c tr" data-k="tr"></i><i class="tf-c bl" data-k="bl"></i><i class="tf-c br" data-k="br"></i></span></h1>
       <p class="fx-type" id="fxType" data-text="Temukan produk digital pilihanmu: bot, script, top up, akun premium, dan lainnya.">Temukan produk digital pilihanmu: bot, script, top up, akun premium, dan lainnya.</p>
       <div class="hero-cta">
         <button class="btn" data-go="produk">${ic('cart')} Belanja Sekarang ${ic('arrow')}</button>
