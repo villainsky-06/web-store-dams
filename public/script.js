@@ -309,15 +309,24 @@ function applyTheme(t, animate){
   if(!animate || reduce){ apply(); return; }
   if(document.startViewTransition){
     /* Tema baru menyebar membulat dari tombol ganti tema ke seluruh layar.
-       Selama transisi: semua transisi CSS lain dimatikan, video dan latar jaringan dijeda agar mulus. */
+       Selama transisi: transisi dan animasi CSS dijeda, animasi GSAP dan teks hero (acak/ketik) dibekukan, supaya isi halaman
+       tidak berubah di tengah transisi (itu yang membuat potongan persegi gelap / glitch). Video banner TIDAK dijeda. */
     const root = document.documentElement, btn = $('#themeBtn'), rc = btn ? btn.getBoundingClientRect() : null;
     const x = rc ? rc.left + rc.width / 2 : innerWidth / 2, y = rc ? rc.top + rc.height / 2 : 0;
     const end = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
-    const vids = Array.from(document.querySelectorAll('video')).filter(v => !v.paused);
-    vids.forEach(v => v.pause());
+    const n = applyTheme._n = (applyTheme._n || 0) + 1;
+    fxFrozen = true;
+    if(window.gsap) gsap.globalTimeline.pause();
     root.classList.add('theme-switching');
     const vt = document.startViewTransition(apply);
-    const done = () => { root.classList.remove('theme-switching'); vids.forEach(v => v.play().catch(() => {})); };
+    const keepVideo = () => { const v = bannerVideo; if(v && v.paused) v.play().catch(() => {}); };
+    const done = () => {
+      if(n !== applyTheme._n) return;               /* ada pergantian tema yang lebih baru: biarkan yang itu yang menutup */
+      root.classList.remove('theme-switching');
+      fxFrozen = false;
+      if(window.gsap) gsap.globalTimeline.resume();
+      keepVideo(); setTimeout(keepVideo, 300); setTimeout(keepVideo, 1200);   /* jaga video banner tetap jalan */
+    };
     vt.ready.then(() => root.animate(
       {clipPath: ['circle(0px at ' + x + 'px ' + y + 'px)', 'circle(' + end + 'px at ' + x + 'px ' + y + 'px)']},
       {duration: 900, easing: 'cubic-bezier(.33,.0,.2,1)', pseudoElement: '::view-transition-new(root)'}
@@ -469,10 +478,12 @@ async function go(r, p = null, opts = {}){
 /* ===== Efek hero Home: DAMSSTORE di-scramble dan paragraf diketik, berulang selama di Home ===== */
 const FX_CHARS = '!<>-_\\/[]{}=+*^?#ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 let heroFxTok = 0, heroFxTimer = null;
+let fxFrozen = false;   /* true selama transisi tema: teks hero (acak / ketik) dibekukan supaya tidak mengubah tampilan di tengah transisi */
 function scrambleTo(el, final, dur){
   const start = performance.now();
   const len = final.length;
   const frame = () => {
+    if(fxFrozen){ setTimeout(() => requestAnimationFrame(frame), 55); return; }
     const t = Math.min(1, (performance.now() - start) / dur);
     const locked = Math.floor(t * len * 1.1);
     let out = '';
@@ -495,6 +506,7 @@ function typeInto(el, text, speed){
   el.classList.add('typing');
   let i = 0;
   const id = setInterval(() => {
+    if(fxFrozen) return;
     el.textContent = text.slice(0, ++i);
     if(i >= text.length){
       clearInterval(id);
