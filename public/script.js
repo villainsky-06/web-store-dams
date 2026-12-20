@@ -288,7 +288,7 @@ function buildStars(el, n){
 }
 function runSplash(){
   const sp = $('#splash');
-  const done = () => sp.classList.add('gone');
+  const done = () => { sp.classList.add('gone'); if(splashWait){ const f = splashWait; splashWait = null; f(); } };   /* efek hero yang menunggu splash langsung jalan di sini, tanpa jeda */
   buildStars($('#splash .splash-stars'), 46);
   $('#splashLogo').innerHTML = 'DAMSSTORE'.split('').map((ch, i) => `<span class="sl ${i >= 4 ? 'w' : ''}" style="--i:${i}">${ch}</span>`).join('');
   if(!window.gsap){ setTimeout(done, 1400); return; }
@@ -522,7 +522,7 @@ async function go(r, p = null, opts = {}){
 /* ============ RENDER ============ */
 /* ===== Efek hero Home: DAMSSTORE di-scramble dan paragraf diketik, berulang selama di Home ===== */
 const FX_CHARS = '!<>-_\\/[]{}=+*^?#ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-let heroFxTok = 0, heroFxTimer = null;
+let heroFxTok = 0, heroFxTimer = null, splashWait = null;   /* splashWait: fungsi yang dijalankan tepat saat splash selesai */
 let fxFrozen = false;   /* true selama transisi tema: teks hero (acak / ketik) dibekukan supaya tidak mengubah tampilan di tengah transisi */
 function scrambleTo(el, final, dur){
   const start = performance.now();
@@ -559,11 +559,14 @@ function typeInto(el, text, speed){
     }
   }, speed);
 }
-function stopHeroFx(){ heroFxTok++; clearTimeout(heroFxTimer); tfStop(); }
+function stopHeroFx(){ heroFxTok++; clearTimeout(heroFxTimer); splashWait = null; tfStop(); }
 function scheduleHeroFx(){
   stopHeroFx();
   if(route !== 'home') return;
   const tok = heroFxTok;
+  const sp = $('#splash');
+  /* Pertama kali buka: tunggu splash selesai lalu mulai seketika (tanpa jeda). Pindah halaman biasa: jeda singkat seperti semula. */
+  if(sp && !sp.classList.contains('gone')){ splashWait = () => startHeroFx(tok); return; }
   heroFxTimer = setTimeout(() => startHeroFx(tok), 700);
 }
 function startHeroFx(tok){
@@ -571,7 +574,7 @@ function startHeroFx(tok){
   if(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   /* Mulai setelah loading/splash selesai */
   const sp = $('#splash');
-  if(sp && !sp.classList.contains('gone')){ heroFxTimer = setTimeout(() => startHeroFx(tok), 300); return; }
+  if(sp && !sp.classList.contains('gone')){ splashWait = () => startHeroFx(tok); return; }
   tfStart();                                               /* TrueFocus: fokus berpindah antar kata */
   heroFxCycle(tok);
 }
