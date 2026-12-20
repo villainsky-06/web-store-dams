@@ -70,11 +70,19 @@
     }
   }
   var last = 0;
+  /* Saat halaman sedang di-scroll: konstelasi berhenti digambar ulang dan blur kartu dimatikan sementara (lihat diezy.css .scrolling).
+     Setelah berhenti scroll ~0,16 detik semuanya hidup lagi. Ini yang paling meringankan scroll di HP. */
+  var scrolling = false, stT = 0, root = document.documentElement;
+  window.addEventListener('scroll', function(){
+    if(!scrolling){ scrolling = true; root.classList.add('scrolling'); }
+    clearTimeout(stT);
+    stT = setTimeout(function(){ scrolling = false; root.classList.remove('scrolling'); }, 160);
+  }, {passive: true});
   /* 60 fps penuh: gerak dihitung dari selisih waktu antar frame, jadi kecepatan tetap sama di layar 60/90/120 Hz dan tetap halus saat frame sempat turun */
   function loop(t){
     raf = requestAnimationFrame(loop);
     var f = last ? Math.min(3, (t - last) / 16.667) : 1; last = t;
-    if(!document.documentElement.classList.contains('theme-switching')) draw(true, f);
+    if(!scrolling && !root.classList.contains('theme-switching')) draw(true, f);
   }
   function start(){ if(!raf && !reduce){ last = 0; raf = requestAnimationFrame(loop); } }
   function stop(){ if(raf){ cancelAnimationFrame(raf); raf = 0; } }
