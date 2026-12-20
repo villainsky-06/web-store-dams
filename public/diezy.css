@@ -436,3 +436,19 @@ html[data-theme=light] .coupon-pick .coupon-checks{background:#fff;box-shadow:no
 
 /* Latar Halftone Nebula (WebGL): tanpa mask supaya kanvas yang bergerak terus tidak perlu dirender ulang lewat layer mask */
 #netbg{-webkit-mask-image:none;mask-image:none}
+
+
+/* ---------- Latar Animated Grid (port dari komponen AnimatedGrid, murni CSS) ----------
+   Dua grid (halus 36px + utama 144px berwarna aksen) bergeser pelan, ditambah cahaya aksen yang berdenyut.
+   Gerakan memakai transform (jalan di GPU, tidak menggambar ulang). Pola berulang tiap 36px / 144px,
+   jadi geser 144px = ulang sempurna. Pudar ke tepi memakai lapisan gradasi, bukan mask. */
+#netbg{overflow:hidden;contain:strict;--ng-line:#24507f;--ng-accent:#38bdf8}
+html[data-theme=light] #netbg{--ng-line:#bcd3ec;--ng-accent:#0ea5e9}
+#netbg::before,#netbg::after{content:"";position:absolute;inset:-144px;will-change:transform;animation:ng-drift 26s linear infinite}
+#netbg::before{background-image:linear-gradient(to right,var(--ng-line) 1px,transparent 1px),linear-gradient(to bottom,var(--ng-line) 1px,transparent 1px);background-size:36px 36px;opacity:.5}
+#netbg::after{background-image:linear-gradient(to right,color-mix(in oklab,var(--ng-accent) 55%,var(--ng-line)) 1.2px,transparent 1.2px),linear-gradient(to bottom,color-mix(in oklab,var(--ng-accent) 55%,var(--ng-line)) 1.2px,transparent 1.2px);background-size:144px 144px;opacity:.45}
+#netbg .ng-glow{position:absolute;inset:0;background:radial-gradient(45% 45% at 50% 42%,color-mix(in oklab,var(--ng-accent) 26%,transparent),transparent 70%);animation:ng-pulse 9s ease-in-out infinite;will-change:transform,opacity}
+#netbg .ng-fade{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 38%,var(--bg) 80%)}
+@keyframes ng-drift{from{transform:translate3d(0,0,0)}to{transform:translate3d(144px,144px,0)}}
+@keyframes ng-pulse{0%,100%{transform:scale(1);opacity:.7}50%{transform:scale(1.12);opacity:1}}
+@media (prefers-reduced-motion:reduce){#netbg::before,#netbg::after,#netbg .ng-glow{animation:none}}
