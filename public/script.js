@@ -276,7 +276,10 @@ function enterItems(sel){
   const vh = window.innerHeight || 800;
   const els = [...document.querySelectorAll(sel)].filter(el => el.getBoundingClientRect().top < vh * 1.05);
   if(!els.length) return;
-  gsap.fromTo(els, {y:30, opacity:0}, {y:0, opacity:1, duration:1, stagger:{amount:Math.min(.5, els.length * .06)}, ease:'expo.out', force3D:true, clearProps:'transform,opacity', overwrite:'auto'});
+  /* Opacity tujuan = opacity asli dari CSS (kartu produk habis = pudar). Jadi kartu habis langsung muncul pudar,
+     tidak tampil penuh dulu lalu jeda dan baru memudar setelah animasi selesai. */
+  const target = new Map(els.map(el => [el, parseFloat(getComputedStyle(el).opacity) || 1]));
+  gsap.fromTo(els, {y:30, opacity:0}, {y:0, opacity:(i, el) => target.get(el), duration:1, stagger:{amount:Math.min(.5, els.length * .06)}, ease:'expo.out', force3D:true, clearProps:'transform,opacity', overwrite:'auto'});
 }
 /* Bintang acak di latar splash: posisi, ukuran, dan kecepatan kedip berbeda-beda */
 function buildStars(el, n){

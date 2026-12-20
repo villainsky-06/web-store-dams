@@ -452,3 +452,9 @@ html[data-theme=light] #netbg{--ng-line:#bcd3ec;--ng-accent:#0ea5e9}
 @keyframes ng-drift{from{transform:translate3d(0,0,0)}to{transform:translate3d(144px,144px,0)}}
 @keyframes ng-pulse{0%,100%{transform:scale(1);opacity:.7}50%{transform:scale(1.12);opacity:1}}
 @media (prefers-reduced-motion:reduce){#netbg::before,#netbg::after,#netbg .ng-glow{animation:none}}
+
+
+/* Perbaikan glitch ganti tema (terang ke gelap): selama transisi tema, animasi CSS (grid latar, cahaya, teks berjalan)
+   dijeda dan layer GPU besar dilepas, supaya snapshot tema lama/baru tidak berebut dengan animasi yang masih bergerak. */
+html.theme-switching *,html.theme-switching *::before,html.theme-switching *::after{animation-play-state:paused!important}
+html.theme-switching #netbg::before,html.theme-switching #netbg::after,html.theme-switching #netbg .ng-glow,html.theme-switching .ptrack{will-change:auto!important}
