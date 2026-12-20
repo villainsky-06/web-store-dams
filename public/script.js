@@ -299,46 +299,91 @@ function runSplash(){
     .to('#splash .bar span', {width:'100%', duration:1.1, ease:'power2.inOut'}, '<.15')
     .to('#splash', {opacity:0, duration:.6, ease:'power2.in'}, '+=.25');
 }
-/* Ganti tema dengan cross-fade halus (View Transitions bila ada, kalau tidak transisi warna lewat CSS) */
+/* Ganti tema: "tinta" tema baru menyebar dari tombol tema ke seluruh layar (tepi organik), halaman diganti di bawah tutupan,
+   lalu tinta menyusut membuka halaman tema baru sambil kontennya muncul. Digambar di satu kanvas biasa, tanpa View Transition
+   dan tanpa snapshot halaman, jadi tidak ada potongan persegi / glitch seperti efek lingkaran sebelumnya. */
+let themeBusy = false;
+const THEME_BG = {dark:'#070b10', light:'#f1f5f9'};
+function inkShape(seed){
+  let a = seed >>> 0;
+  const rnd = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const N = 110, ph = [rnd() * 6.283, rnd() * 6.283, rnd() * 6.283, rnd() * 6.283], amp = [.17, .1, .06, .035], fr = [3, 5, 8, 13];
+  return Array.from({length: N}, (_, i) => {
+    const ang = i / N * 6.283185;
+    let m = 1;
+    for(let k = 0; k < 4; k++) m += amp[k] * Math.sin(fr[k] * ang + ph[k]);
+    return m + (rnd() - .5) * .05;          /* sedikit gerigi supaya tepinya terasa seperti cipratan */
+  });
+}
+function inkPath(ctx, x, y, R, shape){
+  const N = shape.length;
+  ctx.beginPath();
+  for(let i = 0; i < N; i++){
+    const ang = i / N * 6.283185, r = R * shape[i];
+    const px = x + Math.cos(ang) * r, py = y + Math.sin(ang) * r;
+    if(i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+  }
+  ctx.closePath();
+}
 function applyTheme(t, animate){
+  const root = document.documentElement;
   const apply = () => {
-    document.documentElement.dataset.theme = t;
+    root.dataset.theme = t;
     $('#themeBtn').innerHTML = ic(t === 'dark' ? 'moon' : 'sun');
   };
   const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if(!animate || reduce){ apply(); return; }
-  if(document.startViewTransition){
-    /* Tema baru menyebar membulat dari tombol ganti tema ke seluruh layar.
-       Selama transisi: transisi dan animasi CSS dijeda, animasi GSAP dan teks hero (acak/ketik) dibekukan, supaya isi halaman
-       tidak berubah di tengah transisi (itu yang membuat potongan persegi gelap / glitch). Video banner TIDAK dijeda. */
-    const root = document.documentElement, btn = $('#themeBtn'), rc = btn ? btn.getBoundingClientRect() : null;
-    const x = rc ? rc.left + rc.width / 2 : innerWidth / 2, y = rc ? rc.top + rc.height / 2 : 0;
-    const end = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
-    const n = applyTheme._n = (applyTheme._n || 0) + 1;
-    fxFrozen = true;
-    if(window.gsap) gsap.globalTimeline.pause();
-    root.classList.add('theme-switching');
-    const vt = document.startViewTransition(apply);
-    const keepVideo = () => { const v = bannerVideo; if(v && v.paused) v.play().catch(() => {}); };
-    const done = () => {
-      if(n !== applyTheme._n) return;               /* ada pergantian tema yang lebih baru: biarkan yang itu yang menutup */
-      root.classList.remove('theme-switching');
-      fxFrozen = false;
-      if(window.gsap) gsap.globalTimeline.resume();
-      keepVideo(); setTimeout(keepVideo, 300); setTimeout(keepVideo, 1200);   /* jaga video banner tetap jalan */
+  if(!animate || reduce || themeBusy){ apply(); return; }
+  themeBusy = true;
+  const btn = $('#themeBtn'), rc = btn ? btn.getBoundingClientRect() : null;
+  const W = innerWidth, H = innerHeight;
+  const x = rc ? rc.left + rc.width / 2 : W / 2, y = rc ? rc.top + rc.height / 2 : 0;
+  const far = Math.hypot(Math.max(x, W - x), Math.max(y, H - y));
+  const s1 = inkShape(Math.floor(Math.random() * 1e9)), s2 = inkShape(Math.floor(Math.random() * 1e9));
+  const full = far / Math.min(Math.min.apply(null, s1), Math.min.apply(null, s2)) * 1.03;   /* radius yang pasti menutup semua sudut */
+  const color = THEME_BG[t] || '#000';
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  cv.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;z-index:2147483000;pointer-events:none';
+  const ctx = cv.getContext('2d');
+  document.body.appendChild(cv);
+  const ease = k => k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+  const COVER = 560, HOLD = 150, OPEN = 720;
+
+  const finish = () => {
+    cv.remove();
+    root.classList.remove('theme-switching');
+    themeBusy = false;
+  };
+  const open = () => {                     /* tahap 2: tinta menyusut / terbuka dari tombol, halaman baru terlihat */
+    const t0 = performance.now();
+    if(window.gsap) enterItems('#app [data-anim]');
+    const step = now => {
+      const k = Math.min(1, (now - t0) / OPEN), R = full * ease(k);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = color; ctx.fillRect(0, 0, W, H);
+      ctx.globalCompositeOperation = 'destination-out';
+      inkPath(ctx, x, y, R, s2); ctx.fill();
+      if(k < 1) requestAnimationFrame(step); else finish();
     };
-    vt.ready.then(() => root.animate(
-      {clipPath: ['circle(0px at ' + x + 'px ' + y + 'px)', 'circle(' + end + 'px at ' + x + 'px ' + y + 'px)']},
-      {duration: 900, easing: 'cubic-bezier(.33,.0,.2,1)', pseudoElement: '::view-transition-new(root)'}
-    )).catch(() => {});
-    vt.finished.then(done, done);
-    return;
-  }
-  const root = document.documentElement;
-  root.classList.add('theme-fade');
-  apply();
-  clearTimeout(applyTheme._t);
-  applyTheme._t = setTimeout(() => root.classList.remove('theme-fade'), 800);
+    requestAnimationFrame(step);
+  };
+  const cover = () => {                    /* tahap 1: tinta tema baru menyebar menutup layar */
+    const t0 = performance.now();
+    const step = now => {
+      const k = Math.min(1, (now - t0) / COVER), R = full * ease(k);
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = color;
+      inkPath(ctx, x, y, R, s1); ctx.fill();
+      if(k < 1) return requestAnimationFrame(step);
+      ctx.fillRect(0, 0, W, H);            /* tutup penuh, lalu ganti tema di bawahnya */
+      root.classList.add('theme-switching');
+      apply();
+      setTimeout(open, HOLD);
+    };
+    requestAnimationFrame(step);
+  };
+  cover();
 }
 
 /* Video banner dibuat satu kali lalu dipindah antar halaman, jadi tidak mulai ulang / berkedip saat render */
@@ -1849,6 +1894,7 @@ document.addEventListener('click', async e => {
       if(a === 'otp-back') return backFromOtp();
       if(a === 'preset'){ const i = $('#topupAmt'); if(i) i.value = actEl.dataset.v; return; }
       if(a === 'theme'){
+        if(themeBusy) return;
         const next = theme() === 'dark' ? 'light' : 'dark';
         localStorage.setItem('dams_theme', next);
         applyTheme(next, true);
